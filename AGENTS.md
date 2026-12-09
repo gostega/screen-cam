@@ -57,6 +57,6 @@ against codes shown on screen. Pure Go, X11 only.
   neutral wording.
 - Go floor 1.25: `golang.org/x/sys` is pinned at v0.47.0 because v0.48+ needs
   Go 1.26. Don't let `go get -u` raise the floor silently.
-- Branch per milestone; commit locally; never push without asking.
+- Branch per milestone. Commits and pushes follow the suite Working Conventions.
 - Commits: scoped subjects (`frame: …`), changelog trailers per the suite
   conventions (`Changelog:`, `Upgrade:`) in the final trailer block.
