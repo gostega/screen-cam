@@ -39,6 +39,11 @@ tests grab an off-screen pixmap they paint themselves.
   finish ought to be the default"*, with a preference to wait for Ctrl+Alt+X
   instead (`screenshot_on_select`). The copy goes to the clipboard only; saving
   it to a file is a later enhancement. Ctrl+Alt+X still does both.
+- **The smallest frame is 4×4**, down from 64×64. The maintainer, 2026-12-28:
+  64 *"is too large for a minimum"*, and below 4×4 *"do nothing and don't copy
+  to clipboard, just disappear. since it's likely the user made an error."*
+  Under 4 on either side cancels. The limit is the same for the handles, the
+  resize shortcuts and presets, so a small frame can be adjusted and saved.
 - **It doesn't start the camera**, unlike choosing a preset. An area drawn to
   be copied may hold anything, and must not end up on a call.
 - **The camera holds its last picture while an area is drawn.** The outline

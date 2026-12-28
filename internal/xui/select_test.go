@@ -67,6 +67,11 @@ func TestSelect(t *testing.T) {
 			up(1)
 			fake(xproto.KeyRelease, shift, 0, 0)
 		}, result{viewport.Rect{X: 100, Y: 100, W: 400, H: 300}, true}},
+		{"the smallest area", func() { move(100, 100); down(1); move(103, 103); up(1) },
+			result{viewport.Rect{X: 100, Y: 100, W: 4, H: 4}, true}},
+		{"too small", func() { move(100, 100); down(1); move(102, 102); up(1) }, result{}},
+		{"too thin", func() { move(100, 100); down(1); move(300, 102); up(1) }, result{}},
+		{"drawn, then back to nothing", func() { move(100, 100); down(1); move(300, 300); move(101, 101); up(1) }, result{}},
 		{"Esc before drawing", func() { key(esc) }, result{}},
 		{"Esc while drawing", func() {
 			move(100, 100)
@@ -85,7 +90,7 @@ func TestSelect(t *testing.T) {
 			up(3)
 			up(1)
 		}, result{}},
-		{"a click without a drag", func() { move(100, 100); down(1); move(102, 101); up(1) }, result{}},
+		{"a click without a drag", func() { move(100, 100); down(1); up(1) }, result{}},
 	}
 	for _, tc := range cases {
 		u.SetPinned(false)

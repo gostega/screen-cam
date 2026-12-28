@@ -11,9 +11,6 @@ import (
 
 const (
 	keyEscape = 0xff1b
-	// clickSlop is how far the pointer may move in a press that still counts
-	// as a click. A click draws nothing, so it cancels.
-	clickSlop = 4
 	// grabWait is how long Select waits for the mouse and keyboard. A menu
 	// holds both until it has closed, and "Select area" is in one.
 	grabWait = time.Second
@@ -21,7 +18,7 @@ const (
 
 // Select lets the user draw an area: it takes the mouse and keyboard, shows a
 // crosshair, and draws the outline and size as they drag. Shift keeps shape's
-// proportions; Esc, a right-click or a click without a drag cancels. The
+// proportions; Esc, a right-click or an area under viewport.Min cancels. The
 // result goes to Events.Selected. The frame itself is off screen meanwhile.
 //
 // It can wait up to grabWait, so it must not be called on the event loop. An
@@ -188,9 +185,8 @@ func (s *selection) keepAspect(state uint16) bool {
 }
 
 func (s *selection) moveTo(x, y int, keep bool, screenW, screenH int) {
-	near := func(a, b int) bool { return a-b < clickSlop && b-a < clickSlop }
-	if s.rect.W == 0 && near(x, s.x0) && near(y, s.y0) {
-		return // still a click
-	}
 	s.rect = viewport.Drawn(s.x0, s.y0, x, y, keep, s.shape, screenW, screenH)
+	if s.rect.W < viewport.Min || s.rect.H < viewport.Min {
+		s.rect = viewport.Rect{} // a click or a slip: show nothing, and cancel on release
+	}
 }

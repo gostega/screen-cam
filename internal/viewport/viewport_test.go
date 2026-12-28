@@ -20,7 +20,7 @@ func TestCenteredOnStaysOnScreen(t *testing.T) {
 }
 
 func TestCenteredOnClampsSize(t *testing.T) {
-	if got := CenteredOn(100, 100, 9000, 10, 2560, 1440); got.W != 2560 || got.H != Min {
+	if got := CenteredOn(100, 100, 9000, 2, 2560, 1440); got.W != 2560 || got.H != Min {
 		t.Errorf("got %+v, want width clamped to screen and height to Min", got)
 	}
 }
@@ -41,9 +41,26 @@ func TestScaledLimitsKeepAspect(t *testing.T) {
 	if big.H != 1440 || big.W != 1920 {
 		t.Errorf("upper limit: got %dx%d want 1920x1440", big.W, big.H)
 	}
-	small := Scaled(Rect{0, 0, 80, 60}, 0.5, 2560, 1440)
-	if small.H != Min || small.W != 85 {
-		t.Errorf("lower limit: got %dx%d want 85x%d", small.W, small.H, Min)
+	small := Scaled(Rect{0, 0, 8, 6}, 0.5, 2560, 1440)
+	if small.H != Min || small.W != 5 {
+		t.Errorf("lower limit: got %dx%d want 5x%d", small.W, small.H, Min)
+	}
+}
+
+func TestScaledNeverSticksWhenSmall(t *testing.T) {
+	r := Rect{100, 100, Min, Min}
+	for i := 0; i < 40; i++ {
+		next := Scaled(r, 1.1, 2560, 1440)
+		if next.W <= r.W || next.H <= r.H {
+			t.Fatalf("bigger: %dx%d stayed at %dx%d", r.W, r.H, next.W, next.H)
+		}
+		r = next
+	}
+	for i := 0; i < 80 && r.W > Min; i++ {
+		r = Scaled(r, 1/1.1, 2560, 1440)
+	}
+	if r.W != Min || r.H != Min {
+		t.Errorf("smaller: stuck at %dx%d", r.W, r.H)
 	}
 }
 
@@ -84,7 +101,7 @@ func TestDraggedFreeResize(t *testing.T) {
 		{TopLeft, -100, -50, Rect{900, 450, 740, 530}},
 		{Right, 60, 999, Rect{1000, 500, 700, 480}},           // side handle ignores dy
 		{Top, 999, -20, Rect{1000, 480, 640, 500}},            // and dx
-		{Left, 5000, 0, Rect{1576, 500, Min, 480}},            // can't cross the other side
+		{Left, 5000, 0, Rect{1640 - Min, 500, Min, 480}},      // can't cross the other side
 		{BottomRight, 9000, 9000, Rect{1000, 500, 1560, 940}}, // stops at the screen
 	}
 	for _, c := range cases {
@@ -117,9 +134,8 @@ func TestDrawn(t *testing.T) {
 		{"down and right", 100, 200, 399, 349, false, Rect{100, 200, 300, 150}},
 		{"up and left", 399, 349, 100, 200, false, Rect{100, 200, 300, 150}},
 		{"corner to corner is the whole screen", 0, 0, 1919, 1079, false, Rect{0, 0, 1920, 1080}},
-		{"small grows to the minimum", 100, 100, 110, 105, false, Rect{100, 100, Min, Min}},
-		{"small grows the way it was dragged", 500, 500, 490, 495, false, Rect{500 - Min + 1, 500 - Min + 1, Min, Min}},
-		{"the minimum is pushed back on screen", 1900, 1060, 1910, 1070, false, Rect{1920 - Min, 1080 - Min, Min, Min}},
+		{"small stays as drawn", 500, 500, 489, 495, false, Rect{489, 495, 12, 6}},
+		{"a click is one pixel", 500, 500, 500, 500, false, Rect{500, 500, 1, 1}},
 		{"Shift keeps the shape, led by the longer side", 100, 100, 499, 149, true, Rect{100, 100, 400, 300}},
 		{"Shift, up and left", 499, 399, 100, 350, true, Rect{100, 100, 400, 300}},
 		{"Shift stops at the screen edge", 100, 780, 1899, 800, true, Rect{100, 780, 400, 300}},
@@ -129,7 +145,7 @@ func TestDrawn(t *testing.T) {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}
-	// Whatever is drawn, in whatever shape, fits the screen and the minimum.
+	// Whatever is drawn, in whatever shape, fits the screen.
 	for _, s := range []Rect{shape, {0, 0, 64, 1080}, {0, 0, 1920, 64}} {
 		for x0 := 0; x0 < 1920; x0 += 137 {
 			for y0 := 0; y0 < 1080; y0 += 119 {
@@ -137,7 +153,7 @@ func TestDrawn(t *testing.T) {
 					for _, keep := range []bool{false, true} {
 						y1 := (x1*7 + y0) % 1080
 						r := Drawn(x0, y0, x1, y1, keep, s, 1920, 1080)
-						if r.W < Min || r.H < Min || r.X < 0 || r.Y < 0 || r.X+r.W > 1920 || r.Y+r.H > 1080 {
+						if r.W < 1 || r.H < 1 || r.X < 0 || r.Y < 0 || r.X+r.W > 1920 || r.Y+r.H > 1080 {
 							t.Fatalf("Drawn(%d,%d,%d,%d,%v,%+v) = %+v", x0, y0, x1, y1, keep, s, r)
 						}
 					}

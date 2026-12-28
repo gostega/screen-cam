@@ -17,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gostega/screen-cam/internal/viewport"
 )
 
 // Shortcuts maps each action to a key combination such as "Ctrl+Alt+C".
@@ -172,8 +174,8 @@ func LoadPresets(path string) ([]Preset, error) {
 		return nil, err
 	}
 	for i, p := range ps {
-		if strings.TrimSpace(p.Name) == "" || p.W < 64 || p.H < 64 {
-			return nil, fmt.Errorf("preset %d (%q %dx%d): needs a name and both sides at least 64", i+1, p.Name, p.W, p.H)
+		if strings.TrimSpace(p.Name) == "" || p.W < viewport.Min || p.H < viewport.Min {
+			return nil, fmt.Errorf("preset %d (%q %dx%d): needs a name and both sides at least %d", i+1, p.Name, p.W, p.H, viewport.Min)
 		}
 	}
 	return ps, nil

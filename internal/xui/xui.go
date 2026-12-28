@@ -121,7 +121,7 @@ type selection struct {
 	shape  viewport.Rect  // what Shift keeps the proportions of
 	esc    xproto.Keycode // cancels
 	x0, y0 int            // where the button went down
-	rect   viewport.Rect  // drawn so far; empty until the pointer has moved
+	rect   viewport.Rect  // drawn so far; empty while under viewport.Min
 	// shiftHeld is true while Shift may still be down from the shortcut that
 	// started this, which must not count as asking for the aspect ratio.
 	shiftHeld bool

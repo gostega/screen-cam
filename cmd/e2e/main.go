@@ -614,6 +614,24 @@ func main() {
 	_, shot := waitLog(from, "screenshot rect=", 300*time.Millisecond)
 	check("Esc cancels, and nothing is copied", ok && !shot, "")
 
+	// A slip of the mouse copies nothing; a small area is taken as drawn.
+	startSelect()
+	from = len(logs)
+	drag(400, 400, 2, 2)
+	_, ok = waitLog(from, "select done=false", time.Second)
+	_, shot = waitLog(from, "screenshot rect=", 400*time.Millisecond)
+	check("an area under 4x4 cancels, and nothing is copied", ok && !shot, "")
+	startSelect()
+	from = len(logs)
+	drag(400, 400, 9, 7)
+	_, ok = waitLog(from, "screenshot rect=400,400,10x8 path=- clipboard=<nil>", 2*time.Second)
+	clip, _ = exec.Command("xclip", "-o", "-selection", "clipboard", "-t", "image/png").Output()
+	check("a 10x8 area is copied as drawn", ok && isTiles(clip, 400, 400, 10, 8), fmt.Sprintf("%d bytes", len(clip)))
+	drain()
+	chord('=')
+	st, ok = waitState(func(s state) bool { return s.w == 11 && s.h == 9 })
+	check("a small frame resizes from its own size", ok, st.raw)
+
 	// With screenshot_on_select off, the frame waits for Ctrl+Alt+X.
 	b, _ = os.ReadFile(cfgPath)
 	os.WriteFile(cfgPath, []byte(strings.Replace(string(b), `"screenshot_on_select": true`, `"screenshot_on_select": false`, 1)), 0o644)

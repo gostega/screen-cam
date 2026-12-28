@@ -13,7 +13,8 @@ func Fit(srcW, srcH, dstW, dstH int) (x, y, w, h int) {
 	} else { // taller: full height
 		w, h = srcW*dstH/srcH, dstH
 	}
-	w, h = w&^1, h&^1 // even, so chroma rows and columns line up
+	// Even, so chroma rows and columns line up; a sliver still shows.
+	w, h = max(w&^1, 2), max(h&^1, 2)
 	return (dstW - w) / 2 &^ 1, (dstH - h) / 2 &^ 1, w, h
 }
 

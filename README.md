@@ -75,7 +75,7 @@ reading it.
 Press `Ctrl+Shift+Space`, or choose **Select area** in the tray menu, then drag
 a rectangle. The frame is pinned there and the area is copied to the clipboard.
 Hold `Shift` while dragging to keep the frame's current proportions. `Esc`, a
-right-click or a click without a drag cancels.
+right-click or an area smaller than 4×4 cancels, and nothing is copied.
 
 To adjust the frame before copying, turn off **Preferences ▸ Copy selected area
 to clipboard**. The frame then stays up until you press `Ctrl+Alt+X`, or
