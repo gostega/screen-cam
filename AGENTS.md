@@ -59,4 +59,8 @@ against codes shown on screen. Pure Go, X11 only.
   Go 1.26. Don't let `go get -u` raise the floor silently.
 - Branch per milestone. Commits and pushes follow the suite Working Conventions.
 - Commits: scoped subjects (`frame: …`), changelog trailers per the suite
-  conventions (`Changelog:`, `Upgrade:`) in the final trailer block.
+  conventions (`Changelog:`, `Release-Note:`, `Upgrade:`) in the final trailer
+  block. Don't hand-write a `## Unreleased` section: `jat release` builds the
+  section from the trailers, and uses a hand-written one instead of them, so
+  later commits would be missing. `jat changelog` previews it. The tag it
+  pushes starts `release.yml`, which publishes the binaries.
