@@ -1,8 +1,10 @@
 // screen-cam turns part of the screen into a webcam: it captures a viewport
 // that follows the mouse and writes it to a v4l2loopback device.
 //
-// With no arguments it runs the tray app (spec.md, design review v2). Three
-// commands drive the engine directly, for scripting and checks:
+// With no arguments it runs the tray app (spec.md, design review v2). An
+// action such as `screen-cam select` is passed to the app already running
+// (app.Actions). Three commands drive the engine directly, for scripting and
+// checks:
 //
 //	screen-cam follow [-size 640x480] [-fps 30]   viewport follows the pointer
 //	screen-cam pattern [-seconds 0]               colour bars, no screen capture
@@ -15,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,9 +39,15 @@ func main() {
 		fmt.Println("screen-cam", Version)
 		return
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "--help" || os.Args[1] == "-h" || os.Args[1] == "help") {
+		fmt.Print(usage())
+		return
+	}
 	var err error
 	if len(os.Args) < 2 || os.Args[1] == "--no-tray" {
 		err = runTray(len(os.Args) < 2)
+	} else if app.IsAction(os.Args[1]) {
+		err = app.Send(os.Args[1:])
 	} else {
 		switch os.Args[1] {
 		case "follow":
@@ -52,13 +61,27 @@ func main() {
 			}
 			err = e
 		default:
-			err = fmt.Errorf("unknown command %q (usage: screen-cam [follow|pattern|desktop-entry])", os.Args[1])
+			err = fmt.Errorf("unknown command %q; screen-cam --help lists them", os.Args[1])
 		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "screen-cam:", err)
 		os.Exit(1)
 	}
+}
+
+func usage() string {
+	var b strings.Builder
+	b.WriteString("screen-cam                 start Screen Cam in the system tray\n\nIn the Screen Cam that is running:\n")
+	for _, a := range app.Actions {
+		fmt.Fprintf(&b, "  screen-cam %-13s %s\n", a.Name, a.Does)
+	}
+	b.WriteString("\nFor checks and installing:\n" +
+		"  screen-cam follow        a frame that follows the mouse, no tray (-help for options)\n" +
+		"  screen-cam pattern       colour bars on the camera (-help for options)\n" +
+		"  screen-cam desktop-entry print the menu entry\n" +
+		"  screen-cam --version\n")
+	return b.String()
 }
 
 func runTray(withTray bool) error {

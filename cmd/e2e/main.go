@@ -393,6 +393,16 @@ func main() {
 	cfgDir, _ := os.MkdirTemp("", "sc-cfg")
 	os.MkdirAll(filepath.Join(cfgDir, "screen-cam"), 0o755)
 	os.WriteFile(filepath.Join(cfgDir, "screen-cam", "config.json"), []byte(`{"device": "`+device+`"}`), 0o644)
+	// command runs screen-cam a second time, as a desktop shortcut would.
+	command := func(args ...string) (string, error) {
+		cmd := exec.Command(os.Args[1], args...)
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+cfgDir, "XDG_RUNTIME_DIR="+cfgDir)
+		out, err := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	out, err := command("select")
+	check("a command with no app running says so", err != nil && strings.Contains(out, "isn't running"), out)
+
 	app := exec.Command(os.Args[1], "--no-tray")
 	app.Env = append(os.Environ(), "SCREEN_CAM_DEBUG=1", "XDG_CONFIG_HOME="+cfgDir, "XDG_RUNTIME_DIR="+cfgDir)
 	stderr, _ := app.StderrPipe()
@@ -661,6 +671,44 @@ func main() {
 	chord('h')
 	time.Sleep(300 * time.Millisecond)
 	check("camera off: Ctrl+Alt+H again takes both away", !outlineAt(st) && !listAt(st), "")
+
+	// Commands from a second launch. The first comes from a key another
+	// program owns, as a desktop's own shortcut does: that program still has
+	// the keyboard when the command arrives, until the key is let go.
+	f9 := keycode(0xffc6)
+	xproto.GrabKey(c, true, root, xproto.ModMaskAny, xproto.Keycode(f9), xproto.GrabModeAsync, xproto.GrabModeAsync)
+	press(xproto.KeyPress, f9)
+	xproto.GetInputFocus(c).Reply()
+	from = len(logs)
+	out, err = command("select")
+	check("screen-cam select is taken by the running app", err == nil && out == "", out)
+	time.Sleep(400 * time.Millisecond)
+	press(xproto.KeyRelease, f9)
+	xproto.UngrabKey(c, xproto.Keycode(f9), root, xproto.ModMaskAny)
+	xproto.GetInputFocus(c).Reply()
+	time.Sleep(200 * time.Millisecond)
+	drag(500, 300, 199, 99)
+	line, ok = waitLog(from, "screenshot rect=500,300,200x100 path=- clipboard=<nil>", 2*time.Second)
+	check("select works from a key another program holds", ok, line)
+	time.Sleep(300 * time.Millisecond)
+	from = len(logs)
+	out, err = command("screenshot")
+	line, ok = waitLog(from, "screenshot rect=500,300,200x100 path=/", 2*time.Second)
+	check("screen-cam screenshot saves one", err == nil && ok, out+line)
+	drain()
+	out, err = command("toggle")
+	st, ok = waitState(func(s state) bool { return s.live })
+	check("screen-cam toggle starts the camera", err == nil && ok, out+st.raw)
+	out, err = command("preset", "1")
+	st, ok = waitState(func(s state) bool { return s.w == 360 && s.h == 640 })
+	check("screen-cam preset 1 switches to it", err == nil && ok, out+st.raw)
+	out, err = command("preset", "9")
+	check("a preset that isn't there is an error", err != nil && strings.Contains(out, "there is no preset 9"), out)
+	command("preset", "2")
+	command("toggle")
+	st, ok = waitState(func(s state) bool { return !s.live && s.w == 640 })
+	check("screen-cam toggle stops it again", ok, st.raw)
+	drain()
 
 	// Cancelling changes nothing.
 	startSelect()
