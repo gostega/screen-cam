@@ -66,7 +66,7 @@ func TestPartialConfigKeepsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.FPS != 15 || c.Shortcuts.Toggle != "Super+F9" || c.Device != "/dev/video10" || c.Shortcuts.Pin != "Ctrl+Alt+P" {
+	if c.FPS != 15 || c.Shortcuts.Toggle != "Super+F9" || c.Device != "/dev/video10" || c.Shortcuts.Pin != "Ctrl+Alt+F" {
 		t.Errorf("got %+v", c)
 	}
 }
@@ -122,8 +122,9 @@ func TestUpgradeAddsNewKeysKeepingEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Shortcuts.Toggle != "Ctrl+Alt+T" || c.ShowOutline {
-		t.Fatalf("edits lost: toggle %q outline %v", c.Shortcuts.Toggle, c.ShowOutline)
+	// Pin's default has since moved to F; a file that says P keeps P.
+	if c.Shortcuts.Toggle != "Ctrl+Alt+T" || c.Shortcuts.Pin != "Ctrl+Alt+P" || c.ShowOutline {
+		t.Fatalf("edits lost: toggle %q pin %q outline %v", c.Shortcuts.Toggle, c.Shortcuts.Pin, c.ShowOutline)
 	}
 	if !c.ShowHints || len(c.Hints) != 2 || c.Shortcuts.Screenshot != "Ctrl+Alt+X" || c.ScreenshotDir != "~/Pictures/ScreenCam" {
 		t.Fatalf("new defaults missing: %+v", c)

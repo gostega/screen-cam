@@ -3,6 +3,15 @@
 All notable changes, newest first. One section per promoted release; work
 lands in Unreleased first. Every release says what upgrading does to your data.
 
+## Unreleased
+
+- **Changed:** Ctrl+Alt+F (F for follow) now switches between following the
+  mouse and pinned; it was Ctrl+Alt+P.
+
+Upgrade: config change — an existing `~/.config/screen-cam/config.json` keeps
+the key it has. To use the new one, set `"pin": "Ctrl+Alt+F"` under
+`shortcuts` (Edit shortcuts file… in the tray menu).
+
 ## v0.2.0 — 2026-11-25
 
 - **Added:** a hint bar under the frame reminds you of two shortcuts

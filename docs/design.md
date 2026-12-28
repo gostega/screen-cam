@@ -13,7 +13,7 @@ proposal v2.
 |---|---|---|
 | D1 | Pure Go, fixed 1280×720 output (ADR-0001) | **accepted** |
 | D2 | Ctrl+Alt shortcut set | **accepted**, amended — **the maintainer 2026-11-17 on the config file: "This is fine, but also add a menu item to 'Edit shortcuts..' like you did for the presets."** Added as tray-menu 5. |
-| D3 | Resize by steps, Ctrl+Alt+scroll, aspect cycle, **plus drag handles on a pinned frame** (figure `screen-pinned`) | **accepted as changed by the maintainer 2026-11-17:** "I would like drag handles, we can add a hotkey to lock the frame in position for dragging." Pin (Ctrl+Alt+P) is that lock. |
+| D3 | Resize by steps, Ctrl+Alt+scroll, aspect cycle, **plus drag handles on a pinned frame** (figure `screen-pinned`) | **accepted as changed by the maintainer 2026-11-17:** "I would like drag handles, we can add a hotkey to lock the frame in position for dragging." Pin (Ctrl+Alt+P) is that lock. **2026-12-28:** the key is now Ctrl+Alt+F, "F for follow". |
 | D4 | Preset = name + size, no position | **accepted** |
 | D5 | Camera off at launch; red tray dot; "off" card while stopped | **accepted** |
 | D6 | Autostart at login; `make install` to `~/.local/bin` | **accepted** |

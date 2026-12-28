@@ -11,7 +11,7 @@ import (
 func TestHintsFor(t *testing.T) {
 	c := config.Default()
 	got, unknown := hintsFor(c, true, false)
-	want := []draw.Hint{{Key: "Ctrl+Alt+P", Label: "pin & resize"}, {Key: "Ctrl+Alt+X", Label: "screenshot"}}
+	want := []draw.Hint{{Key: "Ctrl+Alt+F", Label: "pin & resize"}, {Key: "Ctrl+Alt+X", Label: "screenshot"}}
 	if !reflect.DeepEqual(got, want) || unknown != nil {
 		t.Fatalf("defaults: %v %v", got, unknown)
 	}
