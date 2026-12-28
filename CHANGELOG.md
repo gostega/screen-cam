@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes, newest first. One section per promoted release; work
-lands in Unreleased first. Every release says what upgrading does to your data.
+All notable changes, newest first. One section per release, written from the
+commits by `jat release`. Every release says what upgrading does to your data.
 
 ## v0.2.0 — 2026-11-25
 

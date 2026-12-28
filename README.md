@@ -65,7 +65,7 @@ reading it.
 | `Ctrl+Alt+1` … `9` | switch to a saved size preset |
 | `Ctrl+Alt+=` / `Ctrl+Alt+-`, `Ctrl+Alt`+scroll | bigger / smaller |
 | `Ctrl+Alt+A` | cycle the aspect ratio: 4:3, 16:9, 1:1, 9:16 |
-| `Ctrl+Alt+P` | pin the frame; drag its tag to move it and its handles to resize |
+| `Ctrl+Alt+F` | switch between following the mouse and pinned; when pinned, drag its tag to move it and its handles to resize |
 | `Ctrl+Alt+S` | save the current size as a preset |
 
 Shortcuts and presets are plain JSON in `~/.config/screen-cam/`

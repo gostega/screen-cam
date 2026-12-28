@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"time"
 
 	"fyne.io/systray"
 
@@ -26,6 +27,25 @@ type tray struct {
 	follow, outline, login, version, quit *systray.MenuItem
 	iconLive                              bool
 	iconSet                               bool
+
+	// What the menu last showed, so an update sends only what changed.
+	titles      map[*systray.MenuItem]string
+	presetShown [maxPresetSlots]bool
+	shotsTip    string
+}
+
+// trayInterval is the least time between two menu updates. The desktop
+// re-reads the whole menu for each changed item, which made it stutter when
+// a resize shortcut or the wheel changed the size many times a second.
+const trayInterval = 150 * time.Millisecond
+
+// setTitle retitles it unless it already says s.
+func (t *tray) setTitle(it *systray.MenuItem, s string) {
+	if old, ok := t.titles[it]; ok && old == s {
+		return
+	}
+	t.titles[it] = s
+	it.SetTitle(s)
 }
 
 func runTray(a *App) {
@@ -33,7 +53,7 @@ func runTray(a *App) {
 }
 
 func (a *App) buildTray() {
-	t := &tray{}
+	t := &tray{titles: map[*systray.MenuItem]string{}}
 	a.tray = t
 	systray.SetIcon(draw.TrayIcon(false))
 	systray.SetTitle("Screen Cam")
@@ -72,6 +92,7 @@ func (a *App) buildTray() {
 	t.quit = systray.AddMenuItem("Quit", "")
 
 	go a.trayClicks()
+	go a.trayUpdates()
 	a.refresh()
 }
 
@@ -131,14 +152,28 @@ func hint(title, key string) string {
 	return title + "    " + key
 }
 
-// refresh brings every menu item and the icon in line with the state.
+// refresh brings the hint bar, the menu and the icon in line with the state.
+// The menu follows on its own goroutine, so a resize never waits for it.
 func (a *App) refresh() {
 	a.logState()
 	a.updateHints()
-	t := a.tray
-	if t == nil {
-		return
+	select {
+	case a.trayDirty <- struct{}{}:
+	default: // an update is already due, and will read the latest state
 	}
+}
+
+// trayUpdates updates the menu when refresh asks: at once, then at most
+// every trayInterval while changes keep coming.
+func (a *App) trayUpdates() {
+	for range a.trayDirty {
+		a.updateTray()
+		time.Sleep(trayInterval)
+	}
+}
+
+func (a *App) updateTray() {
+	t := a.tray
 	a.mu.Lock()
 	live, pinned, camErr := a.live, a.pinned, a.camErr
 	w, h, active := a.w, a.h, a.active
@@ -155,47 +190,52 @@ func (a *App) refresh() {
 	}
 	switch {
 	case camErr != nil:
-		t.status.SetTitle("Camera unavailable: " + camErr.Error())
+		t.setTitle(t.status, "Camera unavailable: "+camErr.Error())
 	case live:
-		t.status.SetTitle(fmt.Sprintf("Live · %d×%d · %s", w, h, mode))
+		t.setTitle(t.status, fmt.Sprintf("Live · %d×%d · %s", w, h, mode))
 	default:
-		t.status.SetTitle(fmt.Sprintf("Off · %d×%d · %s", w, h, mode))
+		t.setTitle(t.status, fmt.Sprintf("Off · %d×%d · %s", w, h, mode))
 	}
 	if live {
-		t.toggle.SetTitle(hint("Stop camera", sc.Toggle))
+		t.setTitle(t.toggle, hint("Stop camera", sc.Toggle))
 	} else {
-		t.toggle.SetTitle(hint("Start camera", sc.Toggle))
+		t.setTitle(t.toggle, hint("Start camera", sc.Toggle))
 	}
 	for i, it := range t.presets {
 		if i >= len(presets) {
-			it.Hide()
+			if t.presetShown[i] {
+				it.Hide()
+				t.presetShown[i] = false
+			}
 			continue
 		}
 		key := ""
 		if i < 9 {
 			key = fmt.Sprintf("%s+%d", sc.PresetMods, i+1)
 		}
-		it.SetTitle(hint(presets[i].Label(), key))
-		if i == active {
-			it.Check()
-		} else {
-			it.Uncheck()
+		t.setTitle(it, hint(presets[i].Label(), key))
+		setChecked(it, i == active)
+		if !t.presetShown[i] {
+			it.Show()
+			t.presetShown[i] = true
 		}
-		it.Show()
 	}
-	t.shot.SetTitle(hint("Take screenshot", sc.Screenshot))
-	t.shotsDir.SetTooltip(shotsDir)
-	t.save.SetTitle(hint("Save current size as preset…", sc.Save))
-	t.bigger.SetTitle(hint("Bigger", sc.Bigger))
-	t.smaller.SetTitle(hint("Smaller", sc.Smaller))
+	t.setTitle(t.shot, hint("Take screenshot", sc.Screenshot))
+	if t.shotsTip != shotsDir {
+		t.shotsDir.SetTooltip(shotsDir)
+		t.shotsTip = shotsDir
+	}
+	t.setTitle(t.save, hint("Save current size as preset…", sc.Save))
+	t.setTitle(t.bigger, hint("Bigger", sc.Bigger))
+	t.setTitle(t.smaller, hint("Smaller", sc.Smaller))
 	next := viewport.Aspects[(viewport.AspectIndex(viewport.Rect{W: w, H: h})+1)%len(viewport.Aspects)]
-	t.aspect.SetTitle(hint(fmt.Sprintf("Aspect: %d:%d  ▸ %d:%d", aspect[0], aspect[1], next[0], next[1]), sc.Aspect))
-	t.follow.SetTitle(hint("Follow mouse", sc.Pin+" pins"))
+	t.setTitle(t.aspect, hint(fmt.Sprintf("Aspect: %d:%d  ▸ %d:%d", aspect[0], aspect[1], next[0], next[1]), sc.Aspect))
+	t.setTitle(t.follow, hint("Follow mouse", sc.Pin+" pins"))
 	setChecked(t.follow, !pinned)
 	setChecked(t.outline, outlineOn)
 	setChecked(t.hints, hintsOn)
 	setChecked(t.login, autostartEnabled())
-	t.version.SetTitle(fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))
+	t.setTitle(t.version, fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))
 
 	if !t.iconSet || t.iconLive != live {
 		systray.SetIcon(draw.TrayIcon(live))
@@ -204,6 +244,9 @@ func (a *App) refresh() {
 }
 
 func setChecked(it *systray.MenuItem, on bool) {
+	if it.Checked() == on {
+		return
+	}
 	if on {
 		it.Check()
 	} else {

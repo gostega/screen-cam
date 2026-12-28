@@ -50,7 +50,7 @@ func TestTagSize(t *testing.T) {
 }
 
 func TestHintBarKeysWhiteLabelsGrey(t *testing.T) {
-	hs := []Hint{{"Ctrl+Alt+P", "pin & resize"}, {"Ctrl+Alt+X", "screenshot"}}
+	hs := []Hint{{"Ctrl+Alt+F", "pin & resize"}, {"Ctrl+Alt+X", "screenshot"}}
 	img := HintBar(hs)
 	if img.Bounds().Dx() != HintBarWidth(hs) {
 		t.Fatalf("width %d, HintBarWidth %d", img.Bounds().Dx(), HintBarWidth(hs))
@@ -66,15 +66,15 @@ func TestHintBarKeysWhiteLabelsGrey(t *testing.T) {
 		}
 		return n
 	}
-	kw, _ := TextSize("Ctrl+Alt+P", 1)
+	kw, _ := TextSize("Ctrl+Alt+F", 1)
 	if count(4, 4+kw, white) == 0 || count(4, 4+kw, grey) != 0 {
 		t.Fatal("first key not drawn in white")
 	}
-	lw, _ := TextSize("Ctrl+Alt+P pin & resize", 1)
+	lw, _ := TextSize("Ctrl+Alt+F pin & resize", 1)
 	if count(4+kw+7, 4+lw, grey) == 0 || count(4+kw+7, 4+lw, white) != 0 {
 		t.Fatal("first label not drawn in grey")
 	}
-	sw, _ := TextSize("Ctrl+Alt+P pin & resize | ", 1)
+	sw, _ := TextSize("Ctrl+Alt+F pin & resize | ", 1)
 	if count(4+sw, 4+sw+kw, white) == 0 {
 		t.Fatal("second key not drawn in white")
 	}

@@ -55,7 +55,7 @@ func Default() Config {
 		ScreenshotDir: "~/Pictures/ScreenCam",
 		Shortcuts: Shortcuts{
 			Toggle: "Ctrl+Alt+C", Bigger: "Ctrl+Alt+=", Smaller: "Ctrl+Alt+-",
-			Aspect: "Ctrl+Alt+A", Pin: "Ctrl+Alt+P", Save: "Ctrl+Alt+S",
+			Aspect: "Ctrl+Alt+A", Pin: "Ctrl+Alt+F", Save: "Ctrl+Alt+S",
 			Screenshot: "Ctrl+Alt+X",
 			PresetMods: "Ctrl+Alt", ScrollMods: "Ctrl+Alt",
 		},

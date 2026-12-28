@@ -479,9 +479,9 @@ func main() {
 	motion(1200, 700)
 	time.Sleep(200 * time.Millisecond)
 	drain()
-	chord('p')
+	chord('f')
 	st, ok = waitState(func(s state) bool { return s.pinned })
-	check("Ctrl+Alt+P pins", ok, st.raw)
+	check("Ctrl+Alt+F pins", ok, st.raw)
 	// Pinned, the hint bar sits below the handles (figure screen-hints-pinned).
 	time.Sleep(200 * time.Millisecond)
 	check("pinned: hint bar below the handles", screenPix(st.x-2, st.y+st.rh+handleS+2) == hintBG && screenPix(st.x-2, st.y+st.rh+border+2) != hintBG,
