@@ -128,12 +128,12 @@ func TestUpgradeAddsNewKeysKeepingEdits(t *testing.T) {
 	if c.Shortcuts.Toggle != "Ctrl+Alt+T" || c.Shortcuts.Pin != "Ctrl+Alt+P" || c.ShowOutline {
 		t.Fatalf("edits lost: toggle %q pin %q outline %v", c.Shortcuts.Toggle, c.Shortcuts.Pin, c.ShowOutline)
 	}
-	if !c.ShowHints || len(c.Hints) != 2 || c.Shortcuts.Screenshot != "Ctrl+Alt+X" || c.ScreenshotDir != "~/Pictures/ScreenCam" ||
+	if !c.ShowHints || len(c.Hints) != 3 || !c.ShowPresets || c.ShowList || c.Shortcuts.List != "Ctrl+Alt+H" || c.Shortcuts.Screenshot != "Ctrl+Alt+X" || c.ScreenshotDir != "~/Pictures/ScreenCam" ||
 		c.Shortcuts.Select != "Ctrl+Shift+Space" || !c.ScreenshotOnSelect {
 		t.Fatalf("new defaults missing: %+v", c)
 	}
 	b, _ := os.ReadFile(p)
-	for _, k := range []string{`"show_hints"`, `"hints"`, `"screenshot_dir"`, `"screenshot": "Ctrl+Alt+X"`, `"select": "Ctrl+Shift+Space"`, `"screenshot_on_select": true`, `"toggle": "Ctrl+Alt+T"`} {
+	for _, k := range []string{`"show_hints"`, `"hints"`, `"screenshot_dir"`, `"screenshot": "Ctrl+Alt+X"`, `"select": "Ctrl+Shift+Space"`, `"screenshot_on_select": true`, `"show_presets": true`, `"show_list": false`, `"list": "Ctrl+Alt+H"`, `"toggle": "Ctrl+Alt+T"`} {
 		if !strings.Contains(string(b), k) {
 			t.Errorf("file after upgrade lacks %s", k)
 		}
@@ -153,5 +153,24 @@ func TestBadScreenshotKeyRejected(t *testing.T) {
 	c.Shortcuts.Screenshot = "Ctrl+Alt+Nope"
 	if err := c.validate(); err == nil {
 		t.Fatal("bad screenshot shortcut accepted")
+	}
+}
+
+func TestUpgradeAddsTheListHint(t *testing.T) {
+	for name, tt := range map[string]struct {
+		file string
+		want []string
+	}{
+		"the old defaults":              {`{"hints": ["pin", "screenshot"], "shortcuts": {"pin": "Ctrl+Alt+F"}}`, []string{"pin", "screenshot", "list"}},
+		"the user's own choice":         {`{"hints": ["toggle"], "shortcuts": {}}`, []string{"toggle"}},
+		"removed again after upgrading": {`{"hints": ["pin", "screenshot"], "shortcuts": {"list": "Ctrl+Alt+H"}}`, []string{"pin", "screenshot"}},
+	} {
+		p := filepath.Join(t.TempDir(), "config.json")
+		os.WriteFile(p, []byte(tt.file), 0o644)
+		for range 2 { // the second load reads what the first wrote
+			if c, err := LoadConfig(p); err != nil || !reflect.DeepEqual(c.Hints, tt.want) {
+				t.Errorf("%s: %v %v, want %v", name, c.Hints, err, tt.want)
+			}
+		}
 	}
 }

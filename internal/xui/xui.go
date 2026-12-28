@@ -1,7 +1,6 @@
 // Package xui is screen-cam's on-screen side of X11: global shortcuts, the
-// red outline, the size tag, the hint bar and the drag handles of a pinned
-// frame. It owns
-// one X connection and one event loop; the camera captures on its own
+// red outline, the size tag, the presets above the frame, the hint bar
+// below it, the panel of shortcuts beside it and the drag handles of a pinned frame. It owns one X connection and one event loop; the camera captures on its own
 // connection so drawing never waits on a frame grab.
 //
 // Everything it draws sits OUTSIDE the viewport rectangle, so the camera
@@ -85,7 +84,10 @@ type UI struct {
 	hintsOn   bool        // "Show shortcut hints"
 	hintShown bool
 	hintDrawn []draw.Hint // what the bar currently displays
-	flashGen  int         // bumped by each Flash, so a newer one takes over
+	hintBox   [4]int      // its x, y, w, h while shown
+	presets   presetBar
+	panel     panel
+	flashGen  int // bumped by each Flash, so a newer one takes over
 
 	keys      map[keyKey]string // grabbed key -> action
 	scrollMod uint16
@@ -171,6 +173,8 @@ func New(ev Events) (*UI, error) {
 	u.hint = u.window(0x222a2e, 0, 0)
 	u.clickThrough(u.hint)
 	xproto.ChangeWindowAttributes(c, u.hint, xproto.CwEventMask, []uint32{xproto.EventMaskExposure})
+	u.newPresetBar()
+	u.newPanel()
 	u.tagGC, _ = xproto.NewGcontextId(c)
 	xproto.CreateGC(c, u.tagGC, xproto.Drawable(u.tag), 0, nil)
 	u.whiteGC, _ = xproto.NewGcontextId(c)
@@ -179,7 +183,7 @@ func New(ev Events) (*UI, error) {
 	// Mark every overlay window as a drag-and-drop icon: compositors draw no
 	// shadow or animation for that type, so the outline stays a crisp line.
 	all := append(append(u.edges[:0:0], u.edges[:]...), u.handles[:]...)
-	u.setType(append(all, u.tag, u.hint), "_NET_WM_WINDOW_TYPE_DND")
+	u.setType(append(all, u.tag, u.hint, u.presets.win, u.panel.win), "_NET_WM_WINDOW_TYPE_DND")
 	return u, nil
 }
 
@@ -450,6 +454,8 @@ func (u *UI) layout() {
 		u.paintTag()
 	}
 	u.layoutHint(r, on && u.sel == nil, raise)
+	u.layoutPresets(r, on && u.sel == nil, raise)
+	u.layoutPanel(r, on && u.sel == nil, raise)
 }
 
 // insideScreen trims r so that an outline around it is on screen. Only for an
@@ -493,7 +499,7 @@ func (u *UI) layoutHint(r viewport.Rect, on, raise bool) {
 			visible = y >= 0
 		}
 	}
-	u.hintShown = visible
+	u.hintShown, u.hintBox = visible, [4]int{x, y, w, h}
 	if !visible {
 		u.place(u.hint, 0, 0, 0, 0, false, false)
 		return
@@ -662,6 +668,10 @@ func (u *UI) Run() {
 				u.paintTag()
 			} else if e.Window == u.hint {
 				u.paintHint()
+			} else if e.Window == u.presets.win {
+				u.paintPresets()
+			} else if e.Window == u.panel.win {
+				u.paintPanel()
 			} else {
 				for _, h := range u.handles {
 					if h == e.Window {

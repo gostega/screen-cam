@@ -46,7 +46,7 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 		a.active = a.matchPreset()
 		a.waiting = !a.live && !shoot
 	}
-	hide := !ok && !a.live && !a.waiting
+	hide := !ok && !a.live && !a.waiting && !a.helping
 	a.mu.Unlock()
 	debugf("select done=%v", ok)
 	if hide {

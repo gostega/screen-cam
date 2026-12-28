@@ -55,6 +55,38 @@ tests grab an off-screen pixmap they paint themselves.
 - **With the camera off, a frame waiting for Ctrl+Alt+X stays up** with its
   handles. Otherwise a frame shown while the camera is off goes after 2 s.
 
+## Shortcuts beside the frame (issue #10)
+
+Proposal v1, 2026-12-28: https://claude.ai/artifact/JDQeZN2ncW1pBMPdeFdoTP
+(L1–L6). **Verdict: accepted with two changes, 2026-12-28.**
+
+- **L1, the presets are always shown too.** The full list is built as proposed.
+  The maintainer also wanted the presets *"always on unless turned off by a
+  preference (no hotkey)"* (`show_presets`). They were first built beside the
+  frame. After trying that, the same day: *"don't show the presets on the side
+  anymore, they'll just be part of the help list. show them at the top"*, in
+  the size tag's red and *"aligned to the right"*. So they are one line above
+  the frame, as many as fit, stacked over the tag or hint bar when in the way.
+- **The presets line stays up while the frame moves**, unlike the list. The
+  maintainer: *"don't make them disappear while moving, it's distracting. leave
+  it visible like the size tag and the bottom hint bar."* The cost is that it
+  can reach the camera picture when the frame moves up (issue #17).
+- **Ctrl+Alt+H is on the hint bar**, after the screenshot hint. A config file
+  from before this feature gets it too, if its hints are the old defaults.
+- **L3, the hint bar stays** while the list shows. The panel moves outwards
+  where it would cover the hint bar or the tag.
+- **L2, L4–L6 as proposed:** right side, then left, then hidden; off while the
+  frame moves; Ctrl+Alt+H, off by default; with the camera off the key puts the
+  frame up with the list and never starts the camera.
+
+**Why it goes while the frame moves.** A compositor shows an overlay in its old
+place for a moment after it moves. A frame moving towards the panel covers that
+place, so the camera sees it, although the panel is never placed inside the
+frame. The panel goes on the first move and comes back after 300 ms at rest,
+and the camera repeats its last picture for 50 ms after it goes. `TestPanelNeverReachesTheCamera` runs the real
+camera loop under picom and Muffin (`scripts/e2e.sh`); without the hiding it
+finds the panel in about a quarter of the pictures.
+
 ## Session reports
 
 - 2026-11-17, M2 tray build (v0.1.0-rc1): https://claude.ai/artifact/D9cqzygop3HJEzCmLPNtBw

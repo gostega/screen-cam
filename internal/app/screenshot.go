@@ -44,7 +44,7 @@ func (a *App) takeScreenshot(toFile bool) {
 	a.mu.Lock()
 	live := a.live
 	var r viewport.Rect
-	if (live || a.pinned) && a.rect.W > 0 {
+	if (live || a.pinned || a.helping) && a.rect.W > 0 {
 		r = a.rect
 	}
 	w, h := a.w, a.h
@@ -57,6 +57,14 @@ func (a *App) takeScreenshot(toFile bool) {
 			return
 		}
 		r = viewport.CenteredOn(px, py, w, h, a.screenW, a.screenH)
+	}
+
+	// A frame still up from a moment ago may have its panel where r is now.
+	if s := a.ui.Shown(); !live && s.W > 0 && s != r {
+		a.ui.Move(r)
+	}
+	for a.ui.PanelSettling() {
+		time.Sleep(5 * time.Millisecond)
 	}
 
 	// Capture before any feedback is drawn, so the flash can't be in it.
@@ -189,6 +197,8 @@ func hintLabel(name string, live, pinned bool) string {
 		return "save preset"
 	case "select":
 		return "select area"
+	case "list":
+		return "shortcuts list"
 	}
 	return name // bigger, smaller, aspect, screenshot
 }
@@ -228,7 +238,7 @@ func (a *App) updateHints() {
 	a.badHints = bad
 	a.mu.Unlock()
 	if changed && bad != "" {
-		names := make([]string, 0, 7)
+		names := make([]string, 0, 9)
 		for n := range c.Shortcuts.ByName() {
 			names = append(names, n)
 		}

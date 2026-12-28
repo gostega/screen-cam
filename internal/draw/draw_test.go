@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image/color"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,38 @@ func TestHintBarKeysWhiteLabelsGrey(t *testing.T) {
 	sw, _ := TextSize("Ctrl+Alt+F pin & resize | ", 1)
 	if count(4+sw, 4+sw+kw, white) == 0 {
 		t.Fatal("second key not drawn in white")
+	}
+}
+
+func TestPanel(t *testing.T) {
+	rows := []Row{{Key: "Ctrl+Alt+<number> presets:", Head: true}, {Key: "1:", Label: "Phone"}, {Key: "2:", Label: "Label", Active: true}, {}, {Key: "H:", Label: "help"}}
+	img := Panel(rows)
+	w, h := PanelSize(rows)
+	if img.Bounds().Dx() != w || img.Bounds().Dy() != h || w != 26*7+2*rowPad || h != 8+4*rowH+rowGap {
+		t.Fatalf("drawn %v, size %dx%d", img.Bounds(), w, h)
+	}
+	has := func(row int, c color.RGBA) bool {
+		for y := 4 + row*rowH; y < 4+(row+1)*rowH; y++ {
+			for x := 0; x < w; x++ {
+				if img.RGBAAt(x, y) == c {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !has(0, headGrey) || has(0, white) {
+		t.Error("the heading isn't dim")
+	}
+	if !has(1, white) || !has(1, grey) || has(1, activeBG) {
+		t.Error("a line needs a white key and a grey label")
+	}
+	if !has(2, activeBG) || has(2, grey) {
+		t.Error("the preset in use isn't highlighted")
+	}
+	// One long name must not make the panel wider than a side can hold.
+	long := []Row{{Key: "1:", Label: strings.Repeat("é", 300)}}
+	if w, _ := PanelSize(long); w != rowMax*7+2*rowPad || Panel(long).Bounds().Dx() != w {
+		t.Errorf("a 300-character name makes the panel %d wide", w)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gostega/screen-cam/internal/viewport"
@@ -32,6 +33,7 @@ type Shortcuts struct {
 	Save       string `json:"save"`
 	Screenshot string `json:"screenshot"`
 	Select     string `json:"select"`
+	List       string `json:"list"`
 	PresetMods string `json:"preset_modifiers"`
 	ScrollMods string `json:"scroll_modifiers"`
 }
@@ -45,6 +47,10 @@ type Config struct {
 	// (figure screen-hints): Hints names entries of Shortcuts, in order.
 	ShowHints bool     `json:"show_hints"`
 	Hints     []string `json:"hints"`
+	// ShowPresets is the presets above the frame; ShowList is the full list
+	// of shortcuts beside it.
+	ShowPresets bool `json:"show_presets"`
+	ShowList    bool `json:"show_list"`
 	// ScreenshotDir is where screenshots are saved; a leading ~ is home.
 	ScreenshotDir string `json:"screenshot_dir"`
 	// ScreenshotOnSelect copies an area to the clipboard as soon as it has
@@ -57,12 +63,14 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Device: "/dev/video10", FPS: 30, ShowOutline: true,
-		ShowHints: true, Hints: []string{"pin", "screenshot"},
+		ShowHints: true, Hints: []string{"pin", "screenshot", "list"},
+		ShowPresets:   true,
 		ScreenshotDir: "~/Pictures/ScreenCam", ScreenshotOnSelect: true,
 		Shortcuts: Shortcuts{
 			Toggle: "Ctrl+Alt+C", Bigger: "Ctrl+Alt+=", Smaller: "Ctrl+Alt+-",
 			Aspect: "Ctrl+Alt+A", Pin: "Ctrl+Alt+F", Save: "Ctrl+Alt+S",
 			Screenshot: "Ctrl+Alt+X", Select: "Ctrl+Shift+Space",
+			List:       "Ctrl+Alt+H",
 			PresetMods: "Ctrl+Alt", ScrollMods: "Ctrl+Alt",
 		},
 	}
@@ -101,7 +109,7 @@ func (s Shortcuts) ByName() map[string]string {
 	return map[string]string{
 		"toggle": s.Toggle, "bigger": s.Bigger, "smaller": s.Smaller, "aspect": s.Aspect,
 		"pin": s.Pin, "save": s.Save, "screenshot": s.Screenshot,
-		"select": s.Select,
+		"select": s.Select, "list": s.List,
 	}
 }
 
@@ -116,12 +124,28 @@ func LoadConfig(path string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return c, err
 	}
+	if b, err := os.ReadFile(path); err == nil {
+		addListHint(b, &c)
+	}
 	if b, err := os.ReadFile(path); err == nil && missingKeys(b, c) {
 		if err := writeJSON(path, c); err != nil {
 			return c, err
 		}
 	}
 	return c, nil
+}
+
+// addListHint gives a file from before the list of shortcuts the hint for it,
+// if its hints are the ones that version wrote. A list the user chose is
+// theirs, and once the file has the new shortcut it is never changed again.
+func addListHint(file []byte, c *Config) {
+	var have struct{ Shortcuts map[string]json.RawMessage }
+	if json.Unmarshal(file, &have) != nil {
+		return
+	}
+	if _, upgraded := have.Shortcuts["list"]; !upgraded && slices.Equal(c.Hints, []string{"pin", "screenshot"}) {
+		c.Hints = append(c.Hints, "list")
+	}
 }
 
 // missingKeys reports whether file lacks a key that c would write.

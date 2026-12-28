@@ -69,6 +69,15 @@ reading it.
 | `Ctrl+Alt+S` | save the current size as a preset |
 | `Ctrl+Shift+Space` | draw the frame: drag a rectangle on the screen |
 | `Ctrl+Alt+X` | take a screenshot of the frame, to the clipboard and a file |
+| `Ctrl+Alt+H` | show or hide the full list of shortcuts beside the frame |
+
+Your presets and their numbers are shown above the frame, as many as fit its
+width. To turn them off, use **Preferences ▸ Show presets above the frame**.
+
+`Ctrl+Alt+H` lists every shortcut beside the frame. With the camera off, it shows
+the frame and the list without starting the camera. The list is on the right, or
+on the left if there's no room, and it hides while the frame moves so that the
+camera never sees it.
 
 ### Select an area
 
