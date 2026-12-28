@@ -77,7 +77,8 @@ Proposal v1, 2026-12-28: https://claude.ai/artifact/JDQeZN2ncW1pBMPdeFdoTP
   where it would cover the hint bar or the tag.
 - **L2, L4–L6 as proposed:** right side, then left, then hidden; off while the
   frame moves; Ctrl+Alt+H, off by default; with the camera off the key puts the
-  frame up with the list and never starts the camera.
+  frame up with the list and never starts the camera. Drawing a new area ends
+  that, so the frame goes after its screenshot as usual.
 
 **Why it goes while the frame moves.** A compositor shows an overlay in its old
 place for a moment after it moves. A frame moving towards the panel covers that

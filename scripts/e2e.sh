@@ -47,6 +47,7 @@ sg docker -c "docker run --rm --device $DEV -v $OUT:/work screen-cam-e2e bash -c
   sleep 2
   DISPLAY=:99 SCREEN_CAM_TEST_DISPLAY=:99 /work/clipboard.test 2>/dev/null || { echo FAIL clipboard tests; exit 1; }
   DISPLAY=:99 SCREEN_CAM_TEST_DISPLAY=:99 /work/xui.test 2>/dev/null || { echo FAIL drag and select tests; exit 1; }
+  DISPLAY=:99 SCREEN_CAM_TEST_DISPLAY=:99 /work/app.test 2>/dev/null || { echo FAIL frame after selecting; exit 1; }
   DISPLAY=:99 DEVICE=$DEV /work/e2e /work/screen-cam
 '" || STATUS=1
 for c in picom:$PICOM muffin:$MUFFIN; do

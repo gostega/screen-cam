@@ -134,14 +134,14 @@ func (a *App) updatePanel() {
 // otherwise shows it, so with the camera off it never seems to do nothing.
 func (a *App) toggleList() {
 	a.mu.Lock()
-	visible := a.conf.ShowList && (a.live || a.waiting || a.helping)
+	visible := a.conf.ShowList && (a.live || a.ui.Shown().W > 0)
 	a.mu.Unlock()
 	a.setListShown(!visible)
 }
 
 // setListShown turns the full list on or off. With the camera off it also
-// puts the frame up for the list to sit beside, until the list is turned off
-// or the camera starts. It never starts the camera.
+// puts the frame up for the list to sit beside, until the list is turned off,
+// the camera starts or a new area is drawn. It never starts the camera.
 func (a *App) setListShown(on bool) {
 	px, py, err := a.ui.Pointer()
 	a.mu.Lock()

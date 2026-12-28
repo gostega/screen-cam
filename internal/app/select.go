@@ -45,6 +45,7 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 		a.rect, a.w, a.h, a.pinned = r, r.W, r.H, true
 		a.active = a.matchPreset()
 		a.waiting = !a.live && !shoot
+		a.helping = false // a new frame, which goes by itself again
 	}
 	hide := !ok && !a.live && !a.waiting && !a.helping
 	a.mu.Unlock()
