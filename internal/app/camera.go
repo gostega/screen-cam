@@ -6,17 +6,19 @@ import (
 	"github.com/gostega/screen-cam/internal/capture"
 	"github.com/gostega/screen-cam/internal/draw"
 	"github.com/gostega/screen-cam/internal/frame"
-	"github.com/gostega/screen-cam/internal/v4l2"
 	"github.com/gostega/screen-cam/internal/viewport"
 )
 
 // OutW, OutH is the camera picture size, fixed for the device's lifetime (ADR-0001).
 const OutW, OutH = 1280, 720
 
+// camera takes the pictures runCamera makes.
+type camera interface{ Write(i420 []byte) error }
+
 // runCamera writes a frame to the device every tick until stop closes:
 // the viewport while live, the off card while stopped (D5). It keeps the
 // device open the whole time so readers never see the stream end.
-func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
+func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 	out := frame.NewI420(OutW, OutH)
 	off := frame.NewI420(OutW, OutH)
 	frame.NewScaler(OutW, OutH, off).Render(draw.BGRA(draw.OffCard(OutW, OutH, a.cfg().Shortcuts.Toggle)), OutW*4)
@@ -71,7 +73,8 @@ func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
 // frameRect is this frame's viewport: centred on the pointer when following,
 // where it was left when pinned. It also moves the outline to match. hold
 // means keep sending the last picture: an area is being drawn, and its
-// outline could cross the frame, which the camera must never see.
+// outline could cross the frame, or the panel beside the frame has only just
+// gone, and a compositor may still show it. The camera must never see either.
 func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -87,5 +90,5 @@ func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 		}
 	}
 	a.ui.Move(a.rect)
-	return a.rect, true, false
+	return a.rect, true, a.ui.PanelSettling()
 }

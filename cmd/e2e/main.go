@@ -487,6 +487,57 @@ func main() {
 	time.Sleep(1500 * time.Millisecond)
 	check("show_hints true brings it back", screenPix(1479, 1144) == hintBG, fmt.Sprint(screenPix(1479, 1144)))
 
+	// The presets above the frame, in the tag's red with their right edges
+	// level. The frame is 1480,660 640x480; three presets make 456 pixels.
+	red := [3]int{0xff, 0x4a, 0x3a}
+	const right, barY = 1480 + 640 + border, 660 - border - 21
+	barAt := func(right, y int) bool { return screenPix(right-2, y+2) == red && screenPix(right-456+1, y+2) == red }
+	time.Sleep(2 * time.Second) // the tag goes
+	check("presets above the frame, right edges level", barAt(right, barY) && screenPix(right-456-2, barY+2) != red && screenPix(right+1, barY+2) != red, "")
+	motion(1700, 900)
+	time.Sleep(100 * time.Millisecond)
+	check("they stay up while the frame moves", barAt(right-100, barY), "")
+	motion(1000, 1400) // the hint bar is above the frame here: 680,960
+	time.Sleep(300 * time.Millisecond)
+	check("they go over the hint bar when it is above", barAt(680+640+border, 960-border-2*21), "")
+	motion(1800, 900)
+	time.Sleep(600 * time.Millisecond)
+
+	// The full list, beside the frame and level with it.
+	const panelX, panelY = right, 660 - border
+	inPanel := func(dy int) bool { return screenPix(panelX+1, panelY+dy) == hintBG }
+	listH := 8 + 4*16 + 7 + 10*16 + 7 + 16
+	check("nothing beside the frame until asked", !inPanel(2), "")
+	chord('h')
+	time.Sleep(300 * time.Millisecond)
+	check("Ctrl+Alt+H shows the full list", inPanel(2) && inPanel(listH-2) && !inPanel(listH+2), fmt.Sprint(screenPix(panelX+1, panelY+listH-2)))
+	check("the preset in use is highlighted", screenPix(panelX+1, panelY+4+2*16+8) == [3]int{0x3a, 0x4a, 0x52}, "")
+	check("the hint bar and the presets stay with the list up", screenPix(1479, 1144) == hintBG && barAt(right, barY), "")
+	b0, _ = os.ReadFile(cfgPath0)
+	check("the list setting is saved", strings.Contains(string(b0), `"show_list": true`), "")
+	motion(1700, 900)
+	time.Sleep(100 * time.Millisecond)
+	check("the list goes while the frame moves", screenPix(panelX-100+1, panelY+2) != hintBG, "")
+	motion(1800, 900)
+	time.Sleep(600 * time.Millisecond)
+	check("and comes back when it stops", inPanel(2), "")
+	motion(2300, 900) // the frame is at the right edge: 1920,660
+	time.Sleep(600 * time.Millisecond)
+	check("no room on the right: it goes to the left", screenPix(1920-border-1, panelY+2) == hintBG, fmt.Sprint(screenPix(1920-border-1, panelY+2)))
+	motion(300, 900) // no room on the left either, so it goes back
+	time.Sleep(600 * time.Millisecond)
+	motion(1800, 900)
+	time.Sleep(600 * time.Millisecond)
+	chord('h')
+	time.Sleep(300 * time.Millisecond)
+	check("Ctrl+Alt+H again takes it away", !inPanel(2) && barAt(right, barY), "")
+	os.WriteFile(cfgPath0, []byte(strings.Replace(strings.Replace(string(b0), `"show_list": true`, `"show_list": false`, 1), `"show_presets": true`, `"show_presets": false`, 1)), 0o644)
+	time.Sleep(1500 * time.Millisecond)
+	check("show_presets false hides the presets", !barAt(right, barY), "")
+	os.WriteFile(cfgPath0, []byte(strings.Replace(string(b0), `"show_list": true`, `"show_list": false`, 1)), 0o644)
+	time.Sleep(1500 * time.Millisecond)
+	check("show_presets true brings them back", barAt(right, barY), "")
+
 	drain()
 	chord('=')
 	st, ok = waitState(func(s state) bool { return s.w == 704 && s.h == 528 })
@@ -598,6 +649,18 @@ func main() {
 	check("no file is saved for it", len(after) == len(before), fmt.Sprintf("%d before, %d after", len(before), len(after)))
 	time.Sleep(2500 * time.Millisecond)
 	check("camera off: the frame goes again", !outlineAt(st), "")
+
+	// The list with the camera off: the frame comes up with it, stays until
+	// the key is pressed again, and the camera stays off.
+	drain()
+	chord('h')
+	st, ok = waitState(func(s state) bool { return strings.Contains(s.raw, "list=true") })
+	time.Sleep(3 * time.Second)
+	listAt := func(s state) bool { return screenPix(s.x+s.rw+handleS+1, s.y-border+2) == hintBG }
+	check("camera off: Ctrl+Alt+H shows the frame and the list", ok && !st.live && outlineAt(st) && listAt(st), st.raw)
+	chord('h')
+	time.Sleep(300 * time.Millisecond)
+	check("camera off: Ctrl+Alt+H again takes both away", !outlineAt(st) && !listAt(st), "")
 
 	// Cancelling changes nothing.
 	startSelect()

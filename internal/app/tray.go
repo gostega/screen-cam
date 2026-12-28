@@ -21,7 +21,7 @@ const maxPresetSlots = 20
 type tray struct {
 	status, toggle, selectArea            *systray.MenuItem
 	shot, openShots, shotsDir, hints      *systray.MenuItem
-	shotOnSelect                          *systray.MenuItem
+	shotOnSelect, presetsBar, list        *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
 	save, editPresets, editShortcuts      *systray.MenuItem
 	bigger, smaller, aspect               *systray.MenuItem
@@ -88,6 +88,8 @@ func (a *App) buildTray() {
 	t.shotOnSelect = prefs.AddSubMenuItemCheckbox("Copy selected area to clipboard", "", true)
 	t.outline = prefs.AddSubMenuItemCheckbox("Show outline", "", true)
 	t.hints = prefs.AddSubMenuItemCheckbox("Show shortcut hints", "", true)
+	t.presetsBar = prefs.AddSubMenuItemCheckbox("Show presets above the frame", "", true)
+	t.list = prefs.AddSubMenuItemCheckbox("Show shortcut list", "", false)
 	t.login = prefs.AddSubMenuItemCheckbox("Start at login", "", false)
 	systray.AddSeparator()
 	t.version = systray.AddMenuItem("", "")
@@ -125,6 +127,10 @@ func (a *App) trayClicks() {
 			a.setShotOnSelect(!t.shotOnSelect.Checked())
 		case <-t.hints.ClickedCh:
 			a.setHintsShown(!t.hints.Checked())
+		case <-t.presetsBar.ClickedCh:
+			a.setPresetsShown(!t.presetsBar.Checked())
+		case <-t.list.ClickedCh:
+			a.setListShown(!t.list.Checked())
 		case i := <-presetClicks:
 			a.selectPreset(i)
 		case <-t.save.ClickedCh:
@@ -159,11 +165,12 @@ func hint(title, key string) string {
 	return title + "    " + key
 }
 
-// refresh brings the hint bar, the menu and the icon in line with the state.
+// refresh brings everything around the frame, the menu and the icon in line with the state.
 // The menu follows on its own goroutine, so a resize never waits for it.
 func (a *App) refresh() {
 	a.logState()
 	a.updateHints()
+	a.updatePanel()
 	select {
 	case a.trayDirty <- struct{}{}:
 	default: // an update is already due, and will read the latest state
@@ -187,6 +194,7 @@ func (a *App) updateTray() {
 	presets := append(a.presets[:0:0], a.presets...)
 	sc := a.conf.Shortcuts
 	outlineOn, hintsOn := a.conf.ShowOutline, a.conf.ShowHints
+	presetsOn, listOn := a.conf.ShowPresets, a.conf.ShowList
 	shotsDir, shotOnSelect := a.conf.ScreenshotDir, a.conf.ScreenshotOnSelect
 	aspect := viewport.Aspects[viewport.AspectIndex(viewport.Rect{W: w, H: h})]
 	a.mu.Unlock()
@@ -242,6 +250,9 @@ func (a *App) updateTray() {
 	setChecked(t.follow, !pinned)
 	setChecked(t.outline, outlineOn)
 	setChecked(t.hints, hintsOn)
+	setChecked(t.presetsBar, presetsOn)
+	t.setTitle(t.list, hint("Show shortcut list", sc.List))
+	setChecked(t.list, listOn)
 	setChecked(t.shotOnSelect, shotOnSelect)
 	setChecked(t.login, autostartEnabled())
 	t.setTitle(t.version, fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))

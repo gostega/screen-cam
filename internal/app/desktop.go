@@ -42,8 +42,8 @@ func (a *App) logState() {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	fmt.Fprintf(os.Stderr, "state live=%v pinned=%v size=%dx%d rect=%d,%d,%dx%d preset=%d presets=%d outline=%v\n",
-		a.live, a.pinned, a.w, a.h, a.rect.X, a.rect.Y, a.rect.W, a.rect.H, a.active, len(a.presets), a.conf.ShowOutline)
+	fmt.Fprintf(os.Stderr, "state live=%v pinned=%v size=%dx%d rect=%d,%d,%dx%d preset=%d presets=%d outline=%v list=%v\n",
+		a.live, a.pinned, a.w, a.h, a.rect.X, a.rect.Y, a.rect.W, a.rect.H, a.active, len(a.presets), a.conf.ShowOutline, a.conf.ShowList)
 }
 
 // askName asks for a preset name with zenity, pre-filled with def. ok is

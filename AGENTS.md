@@ -31,7 +31,8 @@ against codes shown on screen. Pure Go, X11 only.
   `follow`, `pattern`, `desktop-entry` for checks and install.
 - `internal/app` — the tray app: state, actions, tray menu, camera loop,
   desktop glue (zenity, notifications, autostart, single-instance lock).
-- `internal/xui` — global shortcuts, the outline, size tag and drag handles
+- `internal/xui` — global shortcuts, the outline, size tag, hint bar, the
+  presets above the frame, the panel of shortcuts beside it, and drag handles
   (override-redirect windows, all outside the viewport).
 - `internal/config` — config.json and presets.json, key parsing.
 - `internal/draw` — tray icons, tag text, the off card.
@@ -42,6 +43,9 @@ against codes shown on screen. Pure Go, X11 only.
 
 ## Working rules
 
+- An overlay outside the frame can still reach the camera while the frame
+  moves, because a compositor draws it late. See docs/design.md §Shortcuts
+  beside the frame before adding one.
 - `make test` before every commit, and `scripts/e2e.sh` (Docker, Xvfb, the
   real /dev/video10 — stop any running screen-cam first) before a release.
   `go run -tags shots ./cmd/shots ./screen-cam DIR` retakes the report

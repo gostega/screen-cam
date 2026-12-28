@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	xdraw "image/draw"
 	"image/png"
 	"strings"
 
@@ -187,4 +188,85 @@ func HintBarWidth(hints []Hint) int {
 	}
 	w, _ := TextSize(text, 1)
 	return w + 8
+}
+
+// Row is one line of the panel beside the frame: a key and what it does, or
+// a heading over the rows below it. The zero Row is a gap between groups.
+type Row struct {
+	Key, Label string
+	Head       bool // Key is a heading
+	Active     bool // the preset in use, highlighted
+}
+
+const (
+	rowH   = 16 // one line
+	rowGap = 7  // a gap between groups
+	rowPad = 6  // left and right of the text
+	// rowMax is the most characters a line shows, so that one long preset
+	// name can't make the panel too wide for the screen.
+	rowMax = 40
+)
+
+var (
+	headGrey = color.RGBA{0x9a, 0xa5, 0xa0, 0xff}
+	activeBG = color.RGBA{0x3a, 0x4a, 0x52, 0xff}
+)
+
+// text is the row as drawn, and how much of it is the key.
+func (r Row) text() (s string, key int) {
+	k := []rune(ascii.Replace(r.Key))
+	t := k
+	if r.Label != "" {
+		t = append(append(k[:len(k):len(k)], ' '), []rune(ascii.Replace(r.Label))...)
+	}
+	if len(t) > rowMax {
+		t = append(t[:rowMax-3:rowMax-3], []rune("...")...)
+	}
+	return string(t), min(len(k), len(t))
+}
+
+// PanelSize is Panel(rows)'s size without drawing it.
+func PanelSize(rows []Row) (w, h int) {
+	h = 8
+	for _, r := range rows {
+		if r == (Row{}) {
+			h += rowGap
+			continue
+		}
+		s, _ := r.text()
+		tw, _ := TextSize(s, 1)
+		w, h = max(w, tw+2*rowPad), h+rowH
+	}
+	return w, h
+}
+
+// Panel draws rows on the hint bar's background: keys white, what they do
+// grey, headings dimmer, and the preset in use on a lighter line.
+func Panel(rows []Row) *image.RGBA {
+	w, h := PanelSize(rows)
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	fill(img, HintBG)
+	y := 4
+	for _, r := range rows {
+		if r == (Row{}) {
+			y += rowGap
+			continue
+		}
+		keyC, labelC := white, grey
+		if r.Head {
+			keyC = headGrey
+		}
+		if r.Active {
+			labelC = white
+			xdraw.Draw(img, image.Rect(0, y, w, y+rowH), image.NewUniform(activeBG), image.Point{}, xdraw.Src)
+		}
+		s, key := r.text()
+		t := []rune(s)
+		d := font.Drawer{Dst: img, Src: image.NewUniform(keyC), Face: basicfont.Face7x13, Dot: fixed.P(rowPad, y+12)}
+		d.DrawString(string(t[:key]))
+		d.Src = image.NewUniform(labelC)
+		d.DrawString(string(t[key:]))
+		y += rowH
+	}
+	return img
 }
