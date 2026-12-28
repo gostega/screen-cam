@@ -2,9 +2,9 @@
 // sits, how big it is, and keeping it on the screen.
 package viewport
 
-// Min is the smallest side a viewport may have; below this a QR code cannot
-// fit and the scaled-up picture is mostly blur.
-const Min = 64
+// Min is the smallest side a viewport may have. An area drawn smaller than
+// this is taken for a slip of the mouse.
+const Min = 4
 
 // Rect is a screen rectangle in pixels.
 type Rect struct{ X, Y, W, H int }
@@ -31,6 +31,13 @@ func CenteredOn(px, py, w, h, screenW, screenH int) Rect {
 func Scaled(r Rect, factor float64, screenW, screenH int) Rect {
 	w := int(float64(r.W)*factor + 0.5)
 	h := int(float64(r.H)*factor + 0.5)
+	if w == r.W && h == r.H { // so small that the step rounds to nothing
+		if factor > 1 {
+			w, h = w+1, h+1
+		} else if factor < 1 {
+			w, h = w-1, h-1
+		}
+	}
 	// Keep the aspect ratio when one side hits a limit.
 	if w > screenW || h > screenH {
 		s := min(float64(screenW)/float64(r.W), float64(screenH)/float64(r.H))
@@ -179,6 +186,36 @@ func Dragged(start Rect, hd Handle, dx, dy int, keepAspect bool, screenW, screen
 		y = start.Y + start.H - h
 	} else if sy == 0 {
 		y = start.Y + (start.H-h)/2
+	}
+	return Moved(Rect{x, y, w, h}, 0, 0, screenW, screenH)
+}
+
+// Drawn is the frame drawn by pressing at (x0, y0) and dragging to (x1, y1),
+// both pixels included. keepAspect (Shift held) gives it shape's proportions,
+// as large as the drag reaches. It stays on screen, but can be smaller than
+// Min: the caller decides what a drag that short means.
+func Drawn(x0, y0, x1, y1 int, keepAspect bool, shape Rect, screenW, screenH int) Rect {
+	// Size along one axis, and the room from the press point to the edge.
+	span := func(from, to, screen int) (size, room int) {
+		if to < from {
+			return from - to + 1, from + 1
+		}
+		return to - from + 1, screen - from
+	}
+	w, roomW := span(x0, x1, screenW)
+	h, roomH := span(y0, y1, screenH)
+	if keepAspect && shape.W > 0 && shape.H > 0 {
+		sw, sh := float64(shape.W), float64(shape.H)
+		f := max(float64(w)/sw, float64(h)/sh)
+		f = min(f, float64(roomW)/sw, float64(roomH)/sh)
+		w, h = max(int(sw*f+0.5), 1), max(int(sh*f+0.5), 1)
+	}
+	x, y := x0, y0
+	if x1 < x0 {
+		x = x0 - w + 1
+	}
+	if y1 < y0 {
+		y = y0 - h + 1
 	}
 	return Moved(Rect{x, y, w, h}, 0, 0, screenW, screenH)
 }

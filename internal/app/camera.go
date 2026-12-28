@@ -21,6 +21,7 @@ func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
 	off := frame.NewI420(OutW, OutH)
 	frame.NewScaler(OutW, OutH, off).Render(draw.BGRA(draw.OffCard(OutW, OutH, a.cfg().Shortcuts.Toggle)), OutW*4)
 	var sc *frame.Scaler
+	drawn := false // out holds a picture from this run of the camera
 
 	tick := time.NewTicker(time.Second / time.Duration(a.cfg().FPS))
 	defer tick.Stop()
@@ -35,9 +36,17 @@ func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
 			fps = f
 			tick.Reset(time.Second / time.Duration(fps))
 		}
-		r, live := a.frameRect(x)
-		if !live {
+		r, live, hold := a.frameRect(x)
+		if !live || hold && !drawn {
+			drawn = false
 			if err := cam.Write(off.Buf); err != nil {
+				a.cameraFailed(err)
+				return
+			}
+			continue
+		}
+		if hold {
+			if err := cam.Write(out.Buf); err != nil {
 				a.cameraFailed(err)
 				return
 			}
@@ -51,6 +60,7 @@ func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
 			continue // a transient X error; try again next frame
 		}
 		sc.Render(img, r.W*4)
+		drawn = true
 		if err := cam.Write(out.Buf); err != nil {
 			a.cameraFailed(err)
 			return
@@ -59,12 +69,17 @@ func (a *App) runCamera(cam *v4l2.Device, x *capture.X, stop <-chan struct{}) {
 }
 
 // frameRect is this frame's viewport: centred on the pointer when following,
-// where it was left when pinned. It also moves the outline to match.
-func (a *App) frameRect(x *capture.X) (viewport.Rect, bool) {
+// where it was left when pinned. It also moves the outline to match. hold
+// means keep sending the last picture: an area is being drawn, and its
+// outline could cross the frame, which the camera must never see.
+func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.live {
-		return viewport.Rect{}, false
+		return viewport.Rect{}, false, false
+	}
+	if a.selecting {
+		return a.rect, true, true
 	}
 	if !a.pinned && !a.dragging {
 		if px, py, err := x.Pointer(); err == nil {
@@ -72,5 +87,5 @@ func (a *App) frameRect(x *capture.X) (viewport.Rect, bool) {
 		}
 	}
 	a.ui.Move(a.rect)
-	return a.rect, true
+	return a.rect, true, false
 }

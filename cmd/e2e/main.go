@@ -11,6 +11,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"fmt"
 	"image/png"
 	"os"
@@ -29,10 +30,12 @@ import (
 const (
 	border, handleS = 3, 15 // xui's outline and handle sizes
 
-	W, H   = 1280, 720 // camera picture
-	tile   = 160
-	device = "/dev/video10"
+	W, H = 1280, 720 // camera picture
+	tile = 160
 )
+
+// device is the loopback camera to test on (scripts/e2e.sh sets DEVICE).
+var device = cmp.Or(os.Getenv("DEVICE"), "/dev/video10")
 
 var (
 	c      *xgb.Conn
@@ -315,6 +318,46 @@ func checkShot(label string, wantX, wantY, wantW, wantH int) {
 	check(label+": tag says it was copied", ok, "")
 }
 
+// startSelect presses Ctrl+Shift+Space and waits for the crosshair.
+func startSelect() bool {
+	from := len(logs)
+	ctrl, shift, k := keycode(0xffe3), keycode(0xffe1), keycode(' ')
+	press(xproto.KeyPress, ctrl)
+	press(xproto.KeyPress, shift)
+	press(xproto.KeyPress, k)
+	press(xproto.KeyRelease, k)
+	press(xproto.KeyRelease, shift)
+	press(xproto.KeyRelease, ctrl)
+	xproto.GetInputFocus(c).Reply()
+	_, ok := waitLog(from, "select start", time.Second)
+	time.Sleep(100 * time.Millisecond)
+	return ok
+}
+
+func tap(sym uint32) {
+	press(xproto.KeyPress, keycode(sym))
+	press(xproto.KeyRelease, keycode(sym))
+	xproto.GetInputFocus(c).Reply()
+}
+
+// isTiles reports whether a PNG is exactly the tiles in the rect at x,y.
+func isTiles(data []byte, x, y, w, h int) bool {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil || img.Bounds().Dx() != w || img.Bounds().Dy() != h {
+		return false
+	}
+	for py := 0; py < h; py++ {
+		for px := 0; px < w; px++ {
+			r, g, b, _ := img.At(px, py).RGBA()
+			tr, tg, tb := tileColour(x+px, y+py)
+			if int(r>>8) != tr || int(g>>8) != tg || int(b>>8) != tb {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func drain() {
 	for {
 		select {
@@ -348,6 +391,8 @@ func main() {
 	}
 
 	cfgDir, _ := os.MkdirTemp("", "sc-cfg")
+	os.MkdirAll(filepath.Join(cfgDir, "screen-cam"), 0o755)
+	os.WriteFile(filepath.Join(cfgDir, "screen-cam", "config.json"), []byte(`{"device": "`+device+`"}`), 0o644)
 	app := exec.Command(os.Args[1], "--no-tray")
 	app.Env = append(os.Environ(), "SCREEN_CAM_DEBUG=1", "XDG_CONFIG_HOME="+cfgDir, "XDG_RUNTIME_DIR="+cfgDir)
 	stderr, _ := app.StderrPipe()
@@ -525,6 +570,85 @@ func main() {
 	edge := screenPix(stPinned.x+stPinned.rw/2+30, stPinned.y-2)
 	check("camera off: outline goes again after the screenshot", edge != [3]int{0xff, 0x4a, 0x3a} && edge != [3]int{0xff, 0xff, 0xff}, fmt.Sprint(edge))
 
+	// Select an area with the camera off: drawn, pinned, copied to the
+	// clipboard only, and the camera stays off.
+	outlineAt := func(s state) bool {
+		return screenPix(s.x+s.rw/2+30, s.y-2) == [3]int{0xff, 0x4a, 0x3a}
+	}
+	before, _ := filepath.Glob(filepath.Join(shotsDir, "*.png"))
+	check("Ctrl+Shift+Space starts selecting", startSelect(), "")
+	drain()
+	from := len(logs)
+	// Overshoot and come back, so a stale outline would be inside the area.
+	motion(300, 200)
+	press(xproto.ButtonPress, 1)
+	motion(1000, 700)
+	time.Sleep(100 * time.Millisecond)
+	check("the outline follows the drag", screenPix(650, 198) == [3]int{0xff, 0x4a, 0x3a}, fmt.Sprint(screenPix(650, 198)))
+	motion(899, 599)
+	press(xproto.ButtonRelease, 1)
+	xproto.GetInputFocus(c).Reply()
+	st, ok = waitState(func(s state) bool { return s.x == 300 && s.y == 200 && s.rw == 600 && s.rh == 400 })
+	check("the frame is pinned to the area drawn, camera still off", ok && st.pinned && !st.live, st.raw)
+	line, ok := waitLog(from, "screenshot rect=300,200,600x400 path=- clipboard=<nil>", 2*time.Second)
+	check("the area is copied without the screenshot shortcut", ok, line)
+	clip, _ := exec.Command("xclip", "-o", "-selection", "clipboard", "-t", "image/png").Output()
+	check("the clipboard has exactly that area", isTiles(clip, 300, 200, 600, 400), fmt.Sprintf("%d bytes", len(clip)))
+	after, _ := filepath.Glob(filepath.Join(shotsDir, "*.png"))
+	check("no file is saved for it", len(after) == len(before), fmt.Sprintf("%d before, %d after", len(before), len(after)))
+	time.Sleep(2500 * time.Millisecond)
+	check("camera off: the frame goes again", !outlineAt(st), "")
+
+	// Cancelling changes nothing.
+	startSelect()
+	from = len(logs)
+	motion(100, 100)
+	press(xproto.ButtonPress, 1)
+	motion(500, 500)
+	tap(0xff1b)
+	press(xproto.ButtonRelease, 1)
+	xproto.GetInputFocus(c).Reply()
+	_, ok = waitLog(from, "select done=false", time.Second)
+	drain()
+	time.Sleep(300 * time.Millisecond)
+	_, shot := waitLog(from, "screenshot rect=", 300*time.Millisecond)
+	check("Esc cancels, and nothing is copied", ok && !shot, "")
+
+	// A slip of the mouse copies nothing; a small area is taken as drawn.
+	startSelect()
+	from = len(logs)
+	drag(400, 400, 2, 2)
+	_, ok = waitLog(from, "select done=false", time.Second)
+	_, shot = waitLog(from, "screenshot rect=", 400*time.Millisecond)
+	check("an area under 4x4 cancels, and nothing is copied", ok && !shot, "")
+	startSelect()
+	from = len(logs)
+	drag(400, 400, 9, 7)
+	_, ok = waitLog(from, "screenshot rect=400,400,10x8 path=- clipboard=<nil>", 2*time.Second)
+	clip, _ = exec.Command("xclip", "-o", "-selection", "clipboard", "-t", "image/png").Output()
+	check("a 10x8 area is copied as drawn", ok && isTiles(clip, 400, 400, 10, 8), fmt.Sprintf("%d bytes", len(clip)))
+	drain()
+	chord('=')
+	st, ok = waitState(func(s state) bool { return s.w == 11 && s.h == 9 })
+	check("a small frame resizes from its own size", ok, st.raw)
+
+	// With screenshot_on_select off, the frame waits for Ctrl+Alt+X.
+	b, _ = os.ReadFile(cfgPath)
+	os.WriteFile(cfgPath, []byte(strings.Replace(string(b), `"screenshot_on_select": true`, `"screenshot_on_select": false`, 1)), 0o644)
+	time.Sleep(1500 * time.Millisecond)
+	startSelect()
+	drain()
+	from = len(logs)
+	drag(1300, 900, -399, -299)
+	st, ok = waitState(func(s state) bool { return s.x == 901 && s.y == 601 && s.rw == 400 && s.rh == 300 })
+	check("drawing up and left works too", ok, st.raw)
+	time.Sleep(3 * time.Second)
+	_, shot = waitLog(from, "screenshot rect=", 0)
+	check("screenshot_on_select false: the frame stays up and waits", !shot && outlineAt(st), "")
+	checkShot("after selecting", st.x, st.y, st.rw, st.rh)
+	time.Sleep(2500 * time.Millisecond)
+	check("then the frame goes", !outlineAt(st), "")
+
 	// A broken presets file is reported and the app keeps running.
 	os.WriteFile(filepath.Join(cfgDir, "screen-cam", "presets.json"), []byte(`[{"name": "x", `), 0o644)
 	time.Sleep(1500 * time.Millisecond)
@@ -533,6 +657,32 @@ func main() {
 	chord('2')
 	st, ok = waitState(func(s state) bool { return s.live && s.w == 640 && s.h == 480 })
 	check("old presets still work after the bad edit", ok, st.raw)
+
+	// Select while live: the camera holds its picture while the area is
+	// drawn right across the frame, then shows the new area.
+	r = st
+	held := readFrame(cam, 4)
+	startSelect()
+	drain()
+	motion(r.x+100, r.y+100)
+	press(xproto.ButtonPress, 1)
+	motion(r.x+r.rw-101, r.y+r.rh-101)
+	time.Sleep(200 * time.Millisecond)
+	during := readFrame(cam, 4)
+	check("camera holds its picture while an area is drawn", bytes.Equal(held, during) && redPixels(during) == 0,
+		fmt.Sprintf("%d red pixels", redPixels(during)))
+	motion(r.x+99+320, r.y+99+240)
+	press(xproto.ButtonRelease, 1)
+	xproto.GetInputFocus(c).Reply()
+	st, ok = waitState(func(s state) bool { return s.rw == 320 && s.rh == 240 })
+	check("live: the frame moves to the area drawn", ok && st.live && st.pinned, st.raw)
+	time.Sleep(200 * time.Millisecond)
+	sample("live: the camera shows the area drawn", r.x+100+160, r.y+100+120)
+	fr = readFrame(cam, 2)
+	check("live: no outline in the picture", redPixels(fr) == 0, fmt.Sprintf("%d red pixels", redPixels(fr)))
+	drain()
+	chord('2') // back to 640x480 for the checks below
+	waitState(func(s state) bool { return s.w == 640 && s.h == 480 })
 
 	// Save a preset through the zenity prompt (figure save-preset). Release
 	// the Ctrl+Alt+S grab taken at the start and make the app re-bind by

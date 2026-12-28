@@ -32,6 +32,29 @@ The 2026-11-17 spike recorded whatever was on the screen. Verification
 therefore uses `screen-cam pattern` read back from the device, and capture
 tests grab an off-screen pixmap they paint themselves.
 
+## Selecting an area (issue #9)
+
+- **Ctrl+Shift+Space, and copied on release.** The maintainer, 2026-12-28, on
+  the issue: that shortcut as the default, and *"Copy to clipboard on drag
+  finish ought to be the default"*, with a preference to wait for Ctrl+Alt+X
+  instead (`screenshot_on_select`). The copy goes to the clipboard only; saving
+  it to a file is a later enhancement. Ctrl+Alt+X still does both.
+- **The smallest frame is 4×4**, down from 64×64. The maintainer, 2026-12-28:
+  64 *"is too large for a minimum"*, and below 4×4 *"do nothing and don't copy
+  to clipboard, just disappear. since it's likely the user made an error."*
+  Under 4 on either side cancels. The limit is the same for the handles, the
+  resize shortcuts and presets, so a small frame can be adjusted and saved.
+- **It doesn't start the camera**, unlike choosing a preset. An area drawn to
+  be copied may hold anything, and must not end up on a call.
+- **The camera holds its last picture while an area is drawn.** The outline
+  being drawn can cross the live frame, and the camera must never see what the
+  app draws.
+- **100 ms between the release and the capture.** The outline was inside the
+  area if the drag overshot, and a compositor takes a frame or two to show that
+  it has moved.
+- **With the camera off, a frame waiting for Ctrl+Alt+X stays up** with its
+  handles. Otherwise a frame shown while the camera is off goes after 2 s.
+
 ## Session reports
 
 - 2026-11-17, M2 tray build (v0.1.0-rc1): https://claude.ai/artifact/D9cqzygop3HJEzCmLPNtBw

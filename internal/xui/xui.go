@@ -52,6 +52,9 @@ type Events struct {
 	Scroll   func(up bool)
 	// Drag reports a frame moved or resized by hand; done is true on release.
 	Drag func(r viewport.Rect, done bool)
+	// Selected ends what Select started: the area drawn, or ok false when it
+	// was cancelled.
+	Selected func(r viewport.Rect, ok bool)
 }
 
 // UI is the connection, the windows and the grabs.
@@ -87,6 +90,8 @@ type UI struct {
 	keys      map[keyKey]string // grabbed key -> action
 	scrollMod uint16
 	drag      *dragState
+	sel       *selection // an area being drawn, else nil
+	crosshair xproto.Cursor
 
 	pending  []xgb.Event // read ahead of a drag's newest motion; Run only
 	lastDrag time.Time   // when a drag was last drawn; Run only
@@ -111,6 +116,20 @@ type dragState struct {
 	lastRect viewport.Rect
 }
 
+// selection is an area being drawn on the screen (Select).
+type selection struct {
+	shape  viewport.Rect  // what Shift keeps the proportions of
+	esc    xproto.Keycode // cancels
+	x0, y0 int            // where the button went down
+	rect   viewport.Rect  // drawn so far; empty while under viewport.Min
+	// shiftHeld is true while Shift may still be down from the shortcut that
+	// started this, which must not count as asking for the aspect ratio.
+	shiftHeld bool
+	buttons   int // mouse buttons down
+	drawing   bool
+	cancelled bool // waiting for the last button to come up
+}
+
 // New connects and creates the (hidden) windows.
 func New(ev Events) (*UI, error) {
 	c, err := xgb.NewConn()
@@ -131,6 +150,7 @@ func New(ev Events) (*UI, error) {
 		u.clickThrough(u.edges[i])
 	}
 	cursors := u.handleCursors()
+	u.crosshair = cursors[9]
 	// Handles are drawn, not bordered: a compositing window manager (Cinnamon's
 	// Muffin) does not paint core X window borders, which left only a 7px
 	// white dot that vanished against a white label.
@@ -201,13 +221,13 @@ func (u *UI) clickThrough(w xproto.Window) {
 	shape.Rectangles(u.c, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, w, 0, 0, nil)
 }
 
-func (u *UI) handleCursors() [9]xproto.Cursor {
+func (u *UI) handleCursors() [10]xproto.Cursor {
 	// X cursor font glyphs: the eight resize arrows in Handles order, then the
-	// four-way move arrow for the tag.
-	glyphs := [9]uint16{134, 138, 136, 96, 14, 16, 12, 70, 52}
+	// four-way move arrow for the tag and the crosshair for drawing an area.
+	glyphs := [10]uint16{134, 138, 136, 96, 14, 16, 12, 70, 52, 34}
 	f, _ := xproto.NewFontId(u.c)
 	xproto.OpenFont(u.c, f, uint16(len("cursor")), "cursor")
-	var out [9]xproto.Cursor
+	var out [10]xproto.Cursor
 	for i, g := range glyphs {
 		out[i], _ = xproto.NewCursorId(u.c)
 		xproto.CreateGlyphCursor(u.c, out[i], f, f, g, g+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
@@ -348,15 +368,25 @@ func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible, raise bool) {
 // layout positions every window around u.rect. Called with u.mu held.
 func (u *UI) layout() {
 	r, on := u.rect, u.rect.W > 0
+	shown, pinned, text := u.shown, u.pinned, u.tagMsg
+	if s := u.sel; s != nil {
+		// The area being drawn stands in for the frame. Its outline shows
+		// even with "Show outline" off: there is nothing else to draw by.
+		r, on = s.rect, s.rect.W > 0
+		shown, pinned, text = true, false, fmt.Sprintf("%dx%d", r.W, r.H)
+		if on {
+			r = insideScreen(r, u.screenW, u.screenH)
+		}
+	}
 	b := border
 	raise := on && time.Since(u.raisedAt) >= raiseInterval
 	if raise {
 		u.raisedAt = time.Now()
 	}
-	u.place(u.edges[0], r.X-b, r.Y-b, r.W+2*b, b, on && u.shown, raise)
-	u.place(u.edges[1], r.X-b, r.Y+r.H, r.W+2*b, b, on && u.shown, raise)
-	u.place(u.edges[2], r.X-b, r.Y, b, r.H, on && u.shown, raise)
-	u.place(u.edges[3], r.X+r.W, r.Y, b, r.H, on && u.shown, raise)
+	u.place(u.edges[0], r.X-b, r.Y-b, r.W+2*b, b, on && shown, raise)
+	u.place(u.edges[1], r.X-b, r.Y+r.H, r.W+2*b, b, on && shown, raise)
+	u.place(u.edges[2], r.X-b, r.Y, b, r.H, on && shown, raise)
+	u.place(u.edges[3], r.X+r.W, r.Y, b, r.H, on && shown, raise)
 
 	// Handles sit outside the rectangle: their inner edge touches it, so they
 	// overlap the outline and never the captured area.
@@ -384,11 +414,10 @@ func (u *UI) layout() {
 	}
 	for i, h := range viewport.Handles {
 		x, y := pos(h)
-		u.place(u.handles[i], x, y, s, s, on && u.pinned, raise)
+		u.place(u.handles[i], x, y, s, s, on && pinned, raise)
 	}
 
-	text := u.tagMsg
-	if u.pinned && text == "" {
+	if pinned && text == "" {
 		text = fmt.Sprintf("%dx%d | pinned", r.W, r.H)
 	}
 	u.tagShown = on && text != ""
@@ -396,13 +425,19 @@ func (u *UI) layout() {
 		tw, th := draw.TextSize(text, 1)
 		tw, th = tw+8, th+8
 		x, y := r.X-b, r.Y-b-th
-		if u.pinned {
+		if pinned {
 			x = r.X + handleS // clear of the top-left handle
 		}
 		if y < 0 { // no room above: hang it below the frame
 			y = r.Y + r.H + b
-			if u.pinned {
+			if pinned {
 				y += handleS
+			}
+		}
+		if u.sel != nil { // nothing is captured while drawing, so inside is fine
+			x = min(max(x, 0), u.screenW-tw)
+			if y+th > u.screenH {
+				y = r.Y
 			}
 		}
 		u.place(u.tag, x, y, tw, th, true, raise)
@@ -414,7 +449,23 @@ func (u *UI) layout() {
 		u.tagText = text
 		u.paintTag()
 	}
-	u.layoutHint(r, on, raise)
+	u.layoutHint(r, on && u.sel == nil, raise)
+}
+
+// insideScreen trims r so that an outline around it is on screen. Only for an
+// area being drawn: at the screen's edge there is no other place to show it.
+func insideScreen(r viewport.Rect, screenW, screenH int) viewport.Rect {
+	x0, y0 := max(r.X, border), max(r.Y, border)
+	x1, y1 := min(r.X+r.W, screenW-border), min(r.Y+r.H, screenH-border)
+	return viewport.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}
+
+// TagFits reports whether the tag has room above or below r. A frame about as
+// tall as the screen has none, and the tag can't go inside a finished frame.
+func (u *UI) TagFits(r viewport.Rect) bool {
+	_, th := draw.TextSize("", 1)
+	need := border + th + 8
+	return r.Y >= need || r.Y+r.H+need+handleS <= u.screenH
 }
 
 // layoutHint places the hint bar under the frame (below the handles when
@@ -572,6 +623,9 @@ func (u *UI) Run() {
 		switch e := e.(type) {
 		case xproto.KeyPressEvent:
 			mods := uint16(e.State) &^ (lockCaps | lockNum)
+			if u.selectKey(e.Detail) {
+				continue
+			}
 			u.mu.Lock()
 			action := u.keys[keyKey{e.Detail, mods}]
 			u.mu.Unlock()
@@ -579,6 +633,9 @@ func (u *UI) Run() {
 				u.ev.Shortcut(action)
 			}
 		case xproto.ButtonPressEvent:
+			if u.selectPress(e) {
+				continue
+			}
 			if e.Event == u.root && (e.Detail == 4 || e.Detail == 5) {
 				if u.ev.Scroll != nil {
 					u.ev.Scroll(e.Detail == 4)
@@ -589,10 +646,15 @@ func (u *UI) Run() {
 		case xproto.MotionNotifyEvent:
 			time.Sleep(dragInterval - time.Since(u.lastDrag)) // none if already past
 			e = u.newestMotion(e)
-			u.moveDrag(e.RootX, e.RootY, uint16(e.State)&xproto.ModMaskShift != 0, false)
+			if !u.selectMove(e.RootX, e.RootY, e.State) {
+				u.moveDrag(e.RootX, e.RootY, uint16(e.State)&xproto.ModMaskShift != 0, false)
+			}
 			u.c.Sync() // let X catch up, so moves never queue behind a busy server
 			u.lastDrag = time.Now()
 		case xproto.ButtonReleaseEvent:
+			if u.selectRelease(e) {
+				continue
+			}
 			u.moveDrag(e.RootX, e.RootY, uint16(e.State)&xproto.ModMaskShift != 0, true)
 		case xproto.ExposeEvent:
 			u.mu.Lock()

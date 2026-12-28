@@ -40,6 +40,10 @@ type App struct {
 	tagTimer *time.Timer
 	badHints string // unknown names in "hints", last reported
 
+	selecting bool        // an area is being drawn; the camera holds its picture
+	waiting   bool        // camera off, frame left up until the screenshot key
+	hideTimer *time.Timer // takes a frame shown with the camera off away again
+
 	shotMu sync.Mutex // one screenshot at a time
 	shotX  *capture.X // the screenshot's own X connection, made on first use
 	clip   *clipboard.Owner
@@ -80,7 +84,7 @@ func (a *App) Run(withTray bool) error {
 	}
 	defer release()
 
-	a.ui, err = xui.New(xui.Events{Shortcut: a.onShortcut, Scroll: a.onScroll, Drag: a.onDrag})
+	a.ui, err = xui.New(xui.Events{Shortcut: a.onShortcut, Scroll: a.onScroll, Drag: a.onDrag, Selected: a.onSelected})
 	if err != nil {
 		return err
 	}
@@ -153,7 +157,7 @@ func (a *App) toggle() {
 		notify("Camera device unavailable", err.Error())
 		return
 	}
-	a.live = !a.live
+	a.live, a.waiting = !a.live, false
 	live := a.live
 	if live && a.pinned && a.rect.W == 0 {
 		a.rect = viewport.CenteredOn(a.screenW/2, a.screenH/2, a.w, a.h, a.screenW, a.screenH)
@@ -176,6 +180,7 @@ func (a *App) selectPreset(i int) {
 	a.resizePinnedLocked()
 	startLive := !a.live && a.camErr == nil // a preset key also starts the camera
 	a.live = a.live || startLive
+	a.waiting = a.waiting && !a.live
 	a.mu.Unlock()
 	a.showTag(p.Label())
 	a.refresh()
@@ -227,8 +232,29 @@ func (a *App) applyRectLocked(r viewport.Rect) {
 	if a.pinned {
 		a.rect = r
 		a.ui.Move(r)
+		a.hideSoonLocked()
 	}
 	a.active = a.matchPreset()
+}
+
+// hideSoonLocked takes the frame off screen in two seconds if the camera is
+// off, unless it is waiting for the screenshot shortcut.
+func (a *App) hideSoonLocked() {
+	if a.live || a.waiting {
+		return
+	}
+	if a.hideTimer != nil {
+		a.hideTimer.Stop()
+	}
+	a.hideTimer = time.AfterFunc(2*time.Second, func() {
+		a.mu.Lock()
+		// A drag or a new selection hides it when it ends instead.
+		hide := !a.live && !a.waiting && !a.dragging && !a.selecting
+		a.mu.Unlock()
+		if hide {
+			a.ui.Hide()
+		}
+	})
 }
 
 func (a *App) togglePin() {
@@ -238,8 +264,15 @@ func (a *App) togglePin() {
 		a.rect = a.currentRectLocked()
 	}
 	pinned := a.pinned
+	dismiss := a.waiting && !pinned // the way out without a screenshot
+	if dismiss {
+		a.waiting = false
+	}
 	a.mu.Unlock()
 	a.ui.SetPinned(pinned)
+	if dismiss {
+		a.ui.Hide()
+	}
 	a.refresh()
 }
 
@@ -321,6 +354,8 @@ func (a *App) onShortcut(action string) {
 		a.savePreset()
 	case "screenshot":
 		a.screenshot()
+	case "select":
+		a.selectArea()
 	default:
 		var n int
 		if _, err := fmt.Sscanf(action, "preset%d", &n); err == nil {
@@ -342,6 +377,9 @@ func (a *App) onDrag(r viewport.Rect, done bool) {
 	a.dragging = !done
 	a.rect, a.w, a.h = r, r.W, r.H
 	a.active = a.matchPreset()
+	if done {
+		a.hideSoonLocked()
+	}
 	a.mu.Unlock()
 	a.ui.Move(r)
 	if done {
@@ -403,6 +441,7 @@ func (a *App) bindKeys() {
 	add("pin", c.Shortcuts.Pin)
 	add("save", c.Shortcuts.Save)
 	add("screenshot", c.Shortcuts.Screenshot)
+	add("select", c.Shortcuts.Select)
 	for n := 1; n <= 9; n++ {
 		if k, err := config.PresetKey(c.Shortcuts.PresetMods, n); err == nil {
 			keys[fmt.Sprintf("preset%d", n)] = k

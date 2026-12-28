@@ -1,0 +1,78 @@
+package app
+
+import (
+	"time"
+
+	"github.com/gostega/screen-cam/internal/config"
+	"github.com/gostega/screen-cam/internal/viewport"
+)
+
+// selectSettle is how long after an area is drawn before the screen is
+// captured again. The outline has just moved out of the way, and a
+// compositor shows that a frame or two later.
+const selectSettle = 100 * time.Millisecond
+
+// selectArea lets the user draw the frame on the screen. It works off the
+// caller's goroutine: xui.Select may have to wait for a menu to close.
+func (a *App) selectArea() {
+	go func() {
+		a.mu.Lock()
+		if a.selecting || a.dragging {
+			a.mu.Unlock()
+			return
+		}
+		a.selecting = true
+		shape := a.currentRectLocked()
+		a.mu.Unlock()
+		debugf("select start")
+		if err := a.ui.Select(shape); err != nil {
+			a.mu.Lock()
+			a.selecting = false
+			a.mu.Unlock()
+			notify("Could not select an area", err.Error())
+		}
+	}()
+}
+
+// onSelected pins the frame to the area drawn, then takes the screenshot or
+// leaves the frame up for the screenshot shortcut. It doesn't start the
+// camera: drawing an area to copy must not put it on a call. Cancelled,
+// everything stays as it was.
+func (a *App) onSelected(r viewport.Rect, ok bool) {
+	a.mu.Lock()
+	shoot := ok && a.conf.ScreenshotOnSelect
+	if ok {
+		a.rect, a.w, a.h, a.pinned = r, r.W, r.H, true
+		a.active = a.matchPreset()
+		a.waiting = !a.live && !shoot
+	}
+	hide := !ok && !a.live && !a.waiting
+	a.mu.Unlock()
+	debugf("select done=%v", ok)
+	if hide {
+		a.ui.Hide() // a frame shown briefly when the selection began
+	}
+	a.refresh()
+	go func() {
+		time.Sleep(selectSettle)
+		a.mu.Lock()
+		a.selecting = false
+		a.mu.Unlock()
+		if shoot {
+			a.shotMu.Lock()
+			defer a.shotMu.Unlock()
+			a.takeScreenshot(false)
+		}
+	}()
+}
+
+func (a *App) setShotOnSelect(on bool) {
+	a.mu.Lock()
+	a.conf.ScreenshotOnSelect = on
+	c := a.conf
+	a.mu.Unlock()
+	if err := config.SaveConfig(a.configPath, c); err != nil {
+		notify("Could not save the selection setting", err.Error())
+	}
+	a.refresh()
+}
