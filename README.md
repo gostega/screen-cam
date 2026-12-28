@@ -67,6 +67,24 @@ reading it.
 | `Ctrl+Alt+A` | cycle the aspect ratio: 4:3, 16:9, 1:1, 9:16 |
 | `Ctrl+Alt+F` | switch between following the mouse and pinned; when pinned, drag its tag to move it and its handles to resize |
 | `Ctrl+Alt+S` | save the current size as a preset |
+| `Ctrl+Shift+Space` | draw the frame: drag a rectangle on the screen |
+| `Ctrl+Alt+X` | take a screenshot of the frame, to the clipboard and a file |
+
+### Select an area
+
+Press `Ctrl+Shift+Space`, or choose **Select area** in the tray menu, then drag
+a rectangle. The frame is pinned there and the area is copied to the clipboard.
+Hold `Shift` while dragging to keep the frame's current proportions. `Esc`, a
+right-click or a click without a drag cancels.
+
+To adjust the frame before copying, turn off **Preferences ▸ Copy selected area
+to clipboard**. The frame then stays up until you press `Ctrl+Alt+X`, or
+`Ctrl+Alt+F` to dismiss it.
+
+Selecting an area never starts the camera. If the camera is on, it holds its
+last picture while you draw.
+
+### Settings
 
 Shortcuts and presets are plain JSON in `~/.config/screen-cam/`
 (`config.json`, `presets.json`). Open them from the tray menu; changes apply

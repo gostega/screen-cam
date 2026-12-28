@@ -22,11 +22,13 @@ func (a *App) screenshot() {
 	go func() {
 		a.shotMu.Lock()
 		defer a.shotMu.Unlock()
-		a.takeScreenshot()
+		a.takeScreenshot(true)
 	}()
 }
 
-func (a *App) takeScreenshot() {
+// takeScreenshot copies the frame area to the clipboard and, with toFile,
+// saves it as well.
+func (a *App) takeScreenshot(toFile bool) {
 	if a.shotX == nil {
 		x, err := capture.Connect()
 		if err != nil {
@@ -70,24 +72,28 @@ func (a *App) takeScreenshot() {
 	}
 
 	clipErr := a.toClipboard(png)
-	path, saveErr := shot.Save(png, dir, time.Now())
+	path, saveErr := "-", error(nil)
+	if toFile {
+		path, saveErr = shot.Save(png, dir, time.Now())
+	}
 	debugf("screenshot rect=%d,%d,%dx%d path=%s clipboard=%v save=%v", r.X, r.Y, r.W, r.H, path, clipErr, saveErr)
 
 	if !live {
 		a.ui.Move(r) // show where it was taken, then take the outline away again
-		time.AfterFunc(2*time.Second, func() {
-			a.mu.Lock()
-			still := !a.live
-			a.mu.Unlock()
-			if still {
-				a.ui.Hide()
-			}
-		})
+		a.mu.Lock()
+		a.waiting = false
+		a.hideSoonLocked()
+		a.mu.Unlock()
 	}
 	a.ui.Flash()
 	switch {
 	case clipErr == nil && saveErr == nil:
 		a.showTag("Screenshot copied to clipboard")
+		if !a.ui.TagFits(r) { // too tall for the tag, and the flash, to show
+			notify("Screenshot copied to clipboard", fmt.Sprintf("%d×%d", r.W, r.H))
+		}
+	case !toFile:
+		a.shotFailed("Screenshot not copied", clipErr)
 	case saveErr == nil:
 		a.showTag("Screenshot saved; clipboard unavailable")
 		notify("Screenshot not copied", clipErr.Error()+"\nSaved to "+path)
@@ -181,6 +187,8 @@ func hintLabel(name string, live, pinned bool) string {
 		return "pin & resize"
 	case "save":
 		return "save preset"
+	case "select":
+		return "select area"
 	}
 	return name // bigger, smaller, aspect, screenshot
 }

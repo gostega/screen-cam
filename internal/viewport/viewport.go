@@ -183,6 +183,38 @@ func Dragged(start Rect, hd Handle, dx, dy int, keepAspect bool, screenW, screen
 	return Moved(Rect{x, y, w, h}, 0, 0, screenW, screenH)
 }
 
+// Drawn is the frame drawn by pressing at (x0, y0) and dragging to (x1, y1),
+// both pixels included. keepAspect (Shift held) gives it shape's proportions,
+// as large as the drag reaches. It is at least Min on each side, growing the
+// way the drag went, and stays on screen.
+func Drawn(x0, y0, x1, y1 int, keepAspect bool, shape Rect, screenW, screenH int) Rect {
+	// Size along one axis, and the room from the press point to the edge.
+	span := func(from, to, screen int) (size, room int) {
+		if to < from {
+			return from - to + 1, from + 1
+		}
+		return to - from + 1, screen - from
+	}
+	w, roomW := span(x0, x1, screenW)
+	h, roomH := span(y0, y1, screenH)
+	if keepAspect && shape.W > 0 && shape.H > 0 {
+		sw, sh := float64(shape.W), float64(shape.H)
+		f := max(float64(w)/sw, float64(h)/sh)
+		f = min(f, float64(roomW)/sw, float64(roomH)/sh)
+		f = max(f, Min/sw, Min/sh)
+		w, h = int(sw*f+0.5), int(sh*f+0.5)
+	}
+	w, h = clampSize(w, h, screenW, screenH)
+	x, y := x0, y0
+	if x1 < x0 {
+		x = x0 - w + 1
+	}
+	if y1 < y0 {
+		y = y0 - h + 1
+	}
+	return Moved(Rect{x, y, w, h}, 0, 0, screenW, screenH)
+}
+
 func abs(f float64) float64 {
 	if f < 0 {
 		return -f

@@ -29,6 +29,7 @@ type Shortcuts struct {
 	Pin        string `json:"pin"`
 	Save       string `json:"save"`
 	Screenshot string `json:"screenshot"`
+	Select     string `json:"select"`
 	PresetMods string `json:"preset_modifiers"`
 	ScrollMods string `json:"scroll_modifiers"`
 }
@@ -43,8 +44,11 @@ type Config struct {
 	ShowHints bool     `json:"show_hints"`
 	Hints     []string `json:"hints"`
 	// ScreenshotDir is where screenshots are saved; a leading ~ is home.
-	ScreenshotDir string    `json:"screenshot_dir"`
-	Shortcuts     Shortcuts `json:"shortcuts"`
+	ScreenshotDir string `json:"screenshot_dir"`
+	// ScreenshotOnSelect copies an area to the clipboard as soon as it has
+	// been drawn; off, the frame waits there for the screenshot shortcut.
+	ScreenshotOnSelect bool      `json:"screenshot_on_select"`
+	Shortcuts          Shortcuts `json:"shortcuts"`
 }
 
 // Default is what a first run writes.
@@ -52,11 +56,11 @@ func Default() Config {
 	return Config{
 		Device: "/dev/video10", FPS: 30, ShowOutline: true,
 		ShowHints: true, Hints: []string{"pin", "screenshot"},
-		ScreenshotDir: "~/Pictures/ScreenCam",
+		ScreenshotDir: "~/Pictures/ScreenCam", ScreenshotOnSelect: true,
 		Shortcuts: Shortcuts{
 			Toggle: "Ctrl+Alt+C", Bigger: "Ctrl+Alt+=", Smaller: "Ctrl+Alt+-",
 			Aspect: "Ctrl+Alt+A", Pin: "Ctrl+Alt+F", Save: "Ctrl+Alt+S",
-			Screenshot: "Ctrl+Alt+X",
+			Screenshot: "Ctrl+Alt+X", Select: "Ctrl+Shift+Space",
 			PresetMods: "Ctrl+Alt", ScrollMods: "Ctrl+Alt",
 		},
 	}
@@ -95,6 +99,7 @@ func (s Shortcuts) ByName() map[string]string {
 	return map[string]string{
 		"toggle": s.Toggle, "bigger": s.Bigger, "smaller": s.Smaller, "aspect": s.Aspect,
 		"pin": s.Pin, "save": s.Save, "screenshot": s.Screenshot,
+		"select": s.Select,
 	}
 }
 

@@ -105,3 +105,44 @@ func TestDraggedKeepAspect(t *testing.T) {
 		t.Errorf("side: got %+v", got)
 	}
 }
+
+func TestDrawn(t *testing.T) {
+	shape := Rect{0, 0, 640, 480} // 4:3
+	cases := []struct {
+		name           string
+		x0, y0, x1, y1 int
+		keep           bool
+		want           Rect
+	}{
+		{"down and right", 100, 200, 399, 349, false, Rect{100, 200, 300, 150}},
+		{"up and left", 399, 349, 100, 200, false, Rect{100, 200, 300, 150}},
+		{"corner to corner is the whole screen", 0, 0, 1919, 1079, false, Rect{0, 0, 1920, 1080}},
+		{"small grows to the minimum", 100, 100, 110, 105, false, Rect{100, 100, Min, Min}},
+		{"small grows the way it was dragged", 500, 500, 490, 495, false, Rect{500 - Min + 1, 500 - Min + 1, Min, Min}},
+		{"the minimum is pushed back on screen", 1900, 1060, 1910, 1070, false, Rect{1920 - Min, 1080 - Min, Min, Min}},
+		{"Shift keeps the shape, led by the longer side", 100, 100, 499, 149, true, Rect{100, 100, 400, 300}},
+		{"Shift, up and left", 499, 399, 100, 350, true, Rect{100, 100, 400, 300}},
+		{"Shift stops at the screen edge", 100, 780, 1899, 800, true, Rect{100, 780, 400, 300}},
+	}
+	for _, c := range cases {
+		if got := Drawn(c.x0, c.y0, c.x1, c.y1, c.keep, shape, 1920, 1080); got != c.want {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	// Whatever is drawn, in whatever shape, fits the screen and the minimum.
+	for _, s := range []Rect{shape, {0, 0, 64, 1080}, {0, 0, 1920, 64}} {
+		for x0 := 0; x0 < 1920; x0 += 137 {
+			for y0 := 0; y0 < 1080; y0 += 119 {
+				for x1 := 0; x1 < 1920; x1 += 211 {
+					for _, keep := range []bool{false, true} {
+						y1 := (x1*7 + y0) % 1080
+						r := Drawn(x0, y0, x1, y1, keep, s, 1920, 1080)
+						if r.W < Min || r.H < Min || r.X < 0 || r.Y < 0 || r.X+r.W > 1920 || r.Y+r.H > 1080 {
+							t.Fatalf("Drawn(%d,%d,%d,%d,%v,%+v) = %+v", x0, y0, x1, y1, keep, s, r)
+						}
+					}
+				}
+			}
+		}
+	}
+}

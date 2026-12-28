@@ -10,12 +10,13 @@ import (
 
 func TestParseKey(t *testing.T) {
 	cases := map[string]Key{
-		"Ctrl+Alt+C":     {Ctrl | Alt, 'c', "Ctrl+Alt+C"},
-		"ctrl+alt+=":     {Ctrl | Alt, 0x3d, "ctrl+alt+="},
-		"Ctrl+Alt+-":     {Ctrl | Alt, 0x2d, "Ctrl+Alt+-"},
-		"Ctrl+Alt+minus": {Ctrl | Alt, 0x2d, "Ctrl+Alt+minus"},
-		"Super+Shift+F5": {Super | Shift, 0xffc2, "Super+Shift+F5"},
-		"Ctrl+Alt+7":     {Ctrl | Alt, '7', "Ctrl+Alt+7"},
+		"Ctrl+Alt+C":       {Ctrl | Alt, 'c', "Ctrl+Alt+C"},
+		"ctrl+alt+=":       {Ctrl | Alt, 0x3d, "ctrl+alt+="},
+		"Ctrl+Alt+-":       {Ctrl | Alt, 0x2d, "Ctrl+Alt+-"},
+		"Ctrl+Alt+minus":   {Ctrl | Alt, 0x2d, "Ctrl+Alt+minus"},
+		"Super+Shift+F5":   {Super | Shift, 0xffc2, "Super+Shift+F5"},
+		"Ctrl+Alt+7":       {Ctrl | Alt, '7', "Ctrl+Alt+7"},
+		"Ctrl+Shift+Space": {Ctrl | Shift, ' ', "Ctrl+Shift+Space"},
 	}
 	for in, want := range cases {
 		got, err := ParseKey(in)
@@ -126,11 +127,12 @@ func TestUpgradeAddsNewKeysKeepingEdits(t *testing.T) {
 	if c.Shortcuts.Toggle != "Ctrl+Alt+T" || c.Shortcuts.Pin != "Ctrl+Alt+P" || c.ShowOutline {
 		t.Fatalf("edits lost: toggle %q pin %q outline %v", c.Shortcuts.Toggle, c.Shortcuts.Pin, c.ShowOutline)
 	}
-	if !c.ShowHints || len(c.Hints) != 2 || c.Shortcuts.Screenshot != "Ctrl+Alt+X" || c.ScreenshotDir != "~/Pictures/ScreenCam" {
+	if !c.ShowHints || len(c.Hints) != 2 || c.Shortcuts.Screenshot != "Ctrl+Alt+X" || c.ScreenshotDir != "~/Pictures/ScreenCam" ||
+		c.Shortcuts.Select != "Ctrl+Shift+Space" || !c.ScreenshotOnSelect {
 		t.Fatalf("new defaults missing: %+v", c)
 	}
 	b, _ := os.ReadFile(p)
-	for _, k := range []string{`"show_hints"`, `"hints"`, `"screenshot_dir"`, `"screenshot": "Ctrl+Alt+X"`, `"toggle": "Ctrl+Alt+T"`} {
+	for _, k := range []string{`"show_hints"`, `"hints"`, `"screenshot_dir"`, `"screenshot": "Ctrl+Alt+X"`, `"select": "Ctrl+Shift+Space"`, `"screenshot_on_select": true`, `"toggle": "Ctrl+Alt+T"`} {
 		if !strings.Contains(string(b), k) {
 			t.Errorf("file after upgrade lacks %s", k)
 		}

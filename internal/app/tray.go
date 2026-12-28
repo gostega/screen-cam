@@ -19,8 +19,9 @@ const maxPresetSlots = 20
 // additions of figure tray-menu-m3. Shortcut hints sit
 // in the item titles: the tray protocol has no accelerator column.
 type tray struct {
-	status, toggle                        *systray.MenuItem
+	status, toggle, selectArea            *systray.MenuItem
 	shot, openShots, shotsDir, hints      *systray.MenuItem
+	shotOnSelect                          *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
 	save, editPresets, editShortcuts      *systray.MenuItem
 	bigger, smaller, aspect               *systray.MenuItem
@@ -63,6 +64,7 @@ func (a *App) buildTray() {
 	t.status = systray.AddMenuItem("", "")
 	t.status.Disable()
 	t.toggle = systray.AddMenuItem("", "")
+	t.selectArea = systray.AddMenuItem("", "")
 	t.shot = systray.AddMenuItem("", "")
 	t.openShots = systray.AddMenuItem("Open screenshots folder", "")
 	systray.AddSeparator()
@@ -83,6 +85,7 @@ func (a *App) buildTray() {
 	// Settings that persist sit in one submenu (M3 review P1, option B).
 	prefs := systray.AddMenuItem("Preferences", "")
 	t.shotsDir = prefs.AddSubMenuItem("Screenshot folder…", "")
+	t.shotOnSelect = prefs.AddSubMenuItemCheckbox("Copy selected area to clipboard", "", true)
 	t.outline = prefs.AddSubMenuItemCheckbox("Show outline", "", true)
 	t.hints = prefs.AddSubMenuItemCheckbox("Show shortcut hints", "", true)
 	t.login = prefs.AddSubMenuItemCheckbox("Start at login", "", false)
@@ -110,12 +113,16 @@ func (a *App) trayClicks() {
 		select {
 		case <-t.toggle.ClickedCh:
 			a.toggle()
+		case <-t.selectArea.ClickedCh:
+			a.selectArea()
 		case <-t.shot.ClickedCh:
 			a.screenshot()
 		case <-t.openShots.ClickedCh:
 			a.openShots()
 		case <-t.shotsDir.ClickedCh:
 			a.chooseShotsDir()
+		case <-t.shotOnSelect.ClickedCh:
+			a.setShotOnSelect(!t.shotOnSelect.Checked())
 		case <-t.hints.ClickedCh:
 			a.setHintsShown(!t.hints.Checked())
 		case i := <-presetClicks:
@@ -180,7 +187,7 @@ func (a *App) updateTray() {
 	presets := append(a.presets[:0:0], a.presets...)
 	sc := a.conf.Shortcuts
 	outlineOn, hintsOn := a.conf.ShowOutline, a.conf.ShowHints
-	shotsDir := a.conf.ScreenshotDir
+	shotsDir, shotOnSelect := a.conf.ScreenshotDir, a.conf.ScreenshotOnSelect
 	aspect := viewport.Aspects[viewport.AspectIndex(viewport.Rect{W: w, H: h})]
 	a.mu.Unlock()
 
@@ -220,6 +227,7 @@ func (a *App) updateTray() {
 			t.presetShown[i] = true
 		}
 	}
+	t.setTitle(t.selectArea, hint("Select area", sc.Select))
 	t.setTitle(t.shot, hint("Take screenshot", sc.Screenshot))
 	if t.shotsTip != shotsDir {
 		t.shotsDir.SetTooltip(shotsDir)
@@ -234,6 +242,7 @@ func (a *App) updateTray() {
 	setChecked(t.follow, !pinned)
 	setChecked(t.outline, outlineOn)
 	setChecked(t.hints, hintsOn)
+	setChecked(t.shotOnSelect, shotOnSelect)
 	setChecked(t.login, autostartEnabled())
 	t.setTitle(t.version, fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))
 
