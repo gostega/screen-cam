@@ -47,6 +47,7 @@ type App struct {
 	configPath, presetsPath string
 	ui                      *xui.UI
 	tray                    *tray
+	trayDirty               chan struct{} // refresh -> trayUpdates
 	stopCam                 chan struct{}
 }
 
@@ -56,7 +57,7 @@ func New(version string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Version: version, active: 1,
+	a := &App{Version: version, active: 1, trayDirty: make(chan struct{}, 1),
 		configPath: filepath.Join(dir, "config.json"), presetsPath: filepath.Join(dir, "presets.json")}
 	if a.conf, err = config.LoadConfig(a.configPath); err != nil {
 		return nil, fmt.Errorf("%s: %w — fix or delete it", a.configPath, err)

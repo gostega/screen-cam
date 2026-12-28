@@ -7,6 +7,8 @@ lands in Unreleased first. Every release says what upgrading does to your data.
 
 - **Changed:** Ctrl+Alt+F (F for follow) now switches between following the
   mouse and pinned; it was Ctrl+Alt+P.
+- **Fixed:** resizing the frame no longer lags, whether by dragging, with the
+  wheel or with the shortcuts.
 
 Upgrade: config change — an existing `~/.config/screen-cam/config.json` keeps
 the key it has. To use the new one, set `"pin": "Ctrl+Alt+F"` under

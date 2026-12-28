@@ -28,6 +28,15 @@ const (
 	handleW = 7  // the white centre
 )
 
+const (
+	// dragInterval is the least time between two redraws of a dragged frame,
+	// about one screen refresh. A mouse reports up to 1000 times a second.
+	dragInterval = 16 * time.Millisecond
+	// raiseInterval is how often a moving frame is put back on top of windows
+	// opened since. Restacking is expensive for the desktop, so not every move.
+	raiseInterval = 250 * time.Millisecond
+)
+
 // Lock bits a user may have on that must not stop a shortcut matching.
 const (
 	lockCaps = 1 << 1 // Lock
@@ -65,6 +74,8 @@ type UI struct {
 	tagText  string // what the tag currently displays
 	tagBox   [4]int // the tag's x, y, w, h while shown
 	rect     viewport.Rect
+	placed   map[xproto.Window]placement // what each window was last told
+	raisedAt time.Time                   // when all of them were last raised
 
 	hint      xproto.Window
 	hints     []draw.Hint // wanted, before fitting to the frame's width
@@ -76,6 +87,15 @@ type UI struct {
 	keys      map[keyKey]string // grabbed key -> action
 	scrollMod uint16
 	drag      *dragState
+
+	pending  []xgb.Event // read ahead of a drag's newest motion; Run only
+	lastDrag time.Time   // when a drag was last drawn; Run only
+}
+
+// placement is where a window is, and whether it is on screen.
+type placement struct {
+	x, y, w, h int
+	on         bool
 }
 
 type keyKey struct {
@@ -102,7 +122,8 @@ func New(ev Events) (*UI, error) {
 		return nil, fmt.Errorf("X shape extension: %w", err)
 	}
 	s := xproto.Setup(c).DefaultScreen(c)
-	u := &UI{c: c, root: s.Root, screenW: int(s.WidthInPixels), screenH: int(s.HeightInPixels), ev: ev, keys: map[keyKey]string{}}
+	u := &UI{c: c, root: s.Root, screenW: int(s.WidthInPixels), screenH: int(s.HeightInPixels), ev: ev, keys: map[keyKey]string{},
+		placed: map[xproto.Window]placement{}}
 
 	red := uint32(0xff4a3a)
 	for i := range u.edges {
@@ -201,6 +222,7 @@ func (u *UI) SetOutline(on bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.shown = on
+	u.raisedAt = time.Time{} // keep the handles above the outline
 	u.layout()
 }
 
@@ -209,6 +231,7 @@ func (u *UI) SetPinned(on bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.pinned = on
+	u.raisedAt = time.Time{}
 	u.layout()
 }
 
@@ -290,24 +313,50 @@ func (u *UI) Move(r viewport.Rect) {
 	u.layout()
 }
 
-func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible bool) {
+// place shows w at the given spot, or hides it. It sends only what changed:
+// a compositor does work for every request, and fourteen windows follow each
+// move of the frame.
+func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible, raise bool) {
+	old := u.placed[w]
 	if !visible || wd <= 0 || ht <= 0 {
-		xproto.UnmapWindow(u.c, w)
+		if old.on {
+			xproto.UnmapWindow(u.c, w)
+			u.placed[w] = placement{}
+		}
 		return
 	}
-	xproto.ConfigureWindow(u.c, w, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth|xproto.ConfigWindowHeight|xproto.ConfigWindowStackMode,
-		[]uint32{uint32(int32(x)), uint32(int32(y)), uint32(wd), uint32(ht), xproto.StackModeAbove})
-	xproto.MapWindow(u.c, w)
+	now := placement{x, y, wd, ht, true}
+	var mask uint16
+	var vals []uint32
+	if now != old {
+		mask = xproto.ConfigWindowX | xproto.ConfigWindowY | xproto.ConfigWindowWidth | xproto.ConfigWindowHeight
+		vals = []uint32{uint32(int32(x)), uint32(int32(y)), uint32(wd), uint32(ht)}
+	}
+	if raise || !old.on {
+		mask |= xproto.ConfigWindowStackMode
+		vals = append(vals, xproto.StackModeAbove)
+	}
+	if mask != 0 {
+		xproto.ConfigureWindow(u.c, w, mask, vals)
+	}
+	if !old.on {
+		xproto.MapWindow(u.c, w)
+	}
+	u.placed[w] = now
 }
 
 // layout positions every window around u.rect. Called with u.mu held.
 func (u *UI) layout() {
 	r, on := u.rect, u.rect.W > 0
 	b := border
-	u.place(u.edges[0], r.X-b, r.Y-b, r.W+2*b, b, on && u.shown)
-	u.place(u.edges[1], r.X-b, r.Y+r.H, r.W+2*b, b, on && u.shown)
-	u.place(u.edges[2], r.X-b, r.Y, b, r.H, on && u.shown)
-	u.place(u.edges[3], r.X+r.W, r.Y, b, r.H, on && u.shown)
+	raise := on && time.Since(u.raisedAt) >= raiseInterval
+	if raise {
+		u.raisedAt = time.Now()
+	}
+	u.place(u.edges[0], r.X-b, r.Y-b, r.W+2*b, b, on && u.shown, raise)
+	u.place(u.edges[1], r.X-b, r.Y+r.H, r.W+2*b, b, on && u.shown, raise)
+	u.place(u.edges[2], r.X-b, r.Y, b, r.H, on && u.shown, raise)
+	u.place(u.edges[3], r.X+r.W, r.Y, b, r.H, on && u.shown, raise)
 
 	// Handles sit outside the rectangle: their inner edge touches it, so they
 	// overlap the outline and never the captured area.
@@ -335,7 +384,7 @@ func (u *UI) layout() {
 	}
 	for i, h := range viewport.Handles {
 		x, y := pos(h)
-		u.place(u.handles[i], x, y, s, s, on && u.pinned)
+		u.place(u.handles[i], x, y, s, s, on && u.pinned, raise)
 	}
 
 	text := u.tagMsg
@@ -356,22 +405,22 @@ func (u *UI) layout() {
 				y += handleS
 			}
 		}
-		u.place(u.tag, x, y, tw, th, true)
+		u.place(u.tag, x, y, tw, th, true, raise)
 		u.tagBox = [4]int{x, y, tw, th}
 	} else {
-		u.place(u.tag, 0, 0, 0, 0, false)
+		u.place(u.tag, 0, 0, 0, 0, false, false)
 	}
 	if text != u.tagText {
 		u.tagText = text
 		u.paintTag()
 	}
-	u.layoutHint(r, on)
+	u.layoutHint(r, on, raise)
 }
 
 // layoutHint places the hint bar under the frame (below the handles when
 // pinned), keeping as many hints as fit the frame's width, at least one. With
 // no room below it goes above, right-aligned so it clears the size tag.
-func (u *UI) layoutHint(r viewport.Rect, on bool) {
+func (u *UI) layoutHint(r viewport.Rect, on, raise bool) {
 	hs := u.hints
 	for len(hs) > 1 && draw.HintBarWidth(hs) > r.W+2*border {
 		hs = hs[:len(hs)-1]
@@ -395,10 +444,10 @@ func (u *UI) layoutHint(r viewport.Rect, on bool) {
 	}
 	u.hintShown = visible
 	if !visible {
-		u.place(u.hint, 0, 0, 0, 0, false)
+		u.place(u.hint, 0, 0, 0, 0, false, false)
 		return
 	}
-	u.place(u.hint, x, y, w, h, true)
+	u.place(u.hint, x, y, w, h, true, raise)
 	if !sameHints(hs, u.hintDrawn) {
 		u.hintDrawn = append(u.hintDrawn[:0], hs...)
 		u.paintHint()
@@ -513,7 +562,7 @@ func (u *UI) keycodes() map[uint32]xproto.Keycode {
 // Run handles X events until the connection closes.
 func (u *UI) Run() {
 	for {
-		e, err := u.c.WaitForEvent()
+		e, err := u.nextEvent()
 		if e == nil && err == nil {
 			return // connection closed
 		}
@@ -538,7 +587,11 @@ func (u *UI) Run() {
 			}
 			u.startDrag(e)
 		case xproto.MotionNotifyEvent:
+			time.Sleep(dragInterval - time.Since(u.lastDrag)) // none if already past
+			e = u.newestMotion(e)
 			u.moveDrag(e.RootX, e.RootY, uint16(e.State)&xproto.ModMaskShift != 0, false)
+			u.c.Sync() // let X catch up, so moves never queue behind a busy server
+			u.lastDrag = time.Now()
 		case xproto.ButtonReleaseEvent:
 			u.moveDrag(e.RootX, e.RootY, uint16(e.State)&xproto.ModMaskShift != 0, true)
 		case xproto.ExposeEvent:
@@ -557,6 +610,40 @@ func (u *UI) Run() {
 				}
 			}
 			u.mu.Unlock()
+		}
+	}
+}
+
+// nextEvent is the next event to handle: one newestMotion read past, or a
+// new one from the server.
+func (u *UI) nextEvent() (xgb.Event, xgb.Error) {
+	if len(u.pending) > 0 {
+		e := u.pending[0]
+		u.pending = u.pending[1:]
+		return e, nil
+	}
+	return u.c.WaitForEvent()
+}
+
+// newestMotion skips to the latest pointer position already received, so a
+// dragged frame goes straight to the pointer instead of replaying its path.
+// It looks past repaints, which a drag causes itself, and stops at anything
+// else, such as the button's release.
+func (u *UI) newestMotion(m xproto.MotionNotifyEvent) xproto.MotionNotifyEvent {
+	for {
+		e, err := u.c.PollForEvent()
+		if e == nil && err == nil {
+			return m // nothing more has arrived
+		}
+		switch e := e.(type) {
+		case nil: // a failed request, ignored as in Run
+		case xproto.MotionNotifyEvent:
+			m = e
+		case xproto.ExposeEvent:
+			u.pending = append(u.pending, e)
+		default:
+			u.pending = append(u.pending, e)
+			return m
 		}
 	}
 }
