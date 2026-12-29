@@ -236,7 +236,8 @@ func Write(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// likeOld gives f the group and permissions of old, the file at path. If the
+// likeOld gives f the owner, group and permissions of old, the file at path. It
+// fails if the owner can't be kept: they might no longer get at it. If the
 // group can't be kept, nobody gets more than they had.
 func likeOld(f *os.File, path string, old os.FileInfo) error {
 	mode := old.Mode().Perm()
@@ -246,6 +247,9 @@ func likeOld(f *os.File, path string, old os.FileInfo) error {
 		return err
 	}
 	is, ok2 := now.Sys().(*syscall.Stat_t)
+	if ok1 && ok2 && was.Uid != is.Uid && f.Chown(int(was.Uid), -1) != nil {
+		return errors.New("the file belongs to someone else, who could lose access to it; save it as a new file")
+	}
 	if ok1 && ok2 && was.Gid != is.Gid && f.Chown(-1, int(was.Gid)) != nil {
 		if hasACL(path) {
 			return errors.New("can't keep the file's group, which its access list needs")

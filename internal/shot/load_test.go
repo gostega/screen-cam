@@ -304,3 +304,39 @@ func TestGroupLost(t *testing.T) {
 		}
 	}
 }
+
+// Runs as root, which can make a file someone else's and then stop being root:
+//
+//	docker run --rm -v $PWD:/work debian:13 /work/shot.test -test.run SomeoneElses -test.v
+func TestWriteLeavesSomeoneElsesFile(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root, in a container")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.png")
+	os.WriteFile(p, []byte("old"), 0o666)
+	for _, err := range []error{os.Chmod(p, 0o666), os.Chmod(dir, 0o777), os.Chmod(filepath.Dir(dir), 0o755), os.Chown(p, 1234, 1234)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Write(p, []byte("root")); err != nil {
+		t.Errorf("root can keep the owner, but: %v", err)
+	}
+	if s, _ := os.Stat(p); s.Sys().(*syscall.Stat_t).Uid != 1234 {
+		t.Error("root's save changed the owner")
+	}
+	if err := syscall.Setreuid(-1, 4321); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Setreuid(-1, 0)
+	if err := Write(p, []byte("new")); err == nil {
+		t.Error("it replaced someone else's file")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "root" {
+		t.Errorf("the file now has %q", b)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Errorf("%d files left in the folder", len(left))
+	}
+}
