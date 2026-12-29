@@ -187,10 +187,7 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 // must not turn it into a screenshot.
 func TestASecondSelectionKeepsTheFirstsPurpose(t *testing.T) {
 	a := &App{selecting: true, annotateNext: true}
-	a.selectArea()
-	time.Sleep(50 * time.Millisecond)
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.startSelecting()
 	if !a.annotateNext {
 		t.Error("the area being drawn is no longer for the editor")
 	}

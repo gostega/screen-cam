@@ -206,8 +206,14 @@ func (kb keyboard) key(code byte, state uint16) Key {
 			r = unicode.ToLower(r)
 		}
 	}
-	if first := at(0); (r == 0 || r > 0x7e) && first >= 'a' && first <= 'z' {
-		sym = first
+	if r == 0 || r > 0x7e {
+		// The tools' letters are Latin, which can be either layout.
+		for _, first := range []uint32{at(0), at(2)} {
+			if first >= 'a' && first <= 'z' {
+				sym = first
+				break
+			}
+		}
 	}
 	return Key{Sym: sym, Rune: r, Mods: state & (config.Shift | config.Ctrl | config.Alt | config.Super)}
 }

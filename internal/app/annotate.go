@@ -75,10 +75,10 @@ func (a *App) endAnnotating(copied, moved bool) {
 	if !live && copied {
 		a.hideSoonLocked()
 	}
-	a.mu.Unlock()
 	if !live && !copied && !stay {
-		a.ui.Hide()
+		a.ui.Hide() // before a.mu is let go, or it could hide the next one's frame
 	}
+	a.mu.Unlock()
 	a.refresh()
 }
 

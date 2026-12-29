@@ -15,26 +15,28 @@ const selectSettle = 100 * time.Millisecond
 // selectArea lets the user draw the frame on the screen. It works off the
 // caller's goroutine: xui.Select may have to wait for a menu to close.
 func (a *App) selectArea() {
-	go func() {
-		a.mu.Lock()
-		if a.selecting || a.dragging || a.annotating {
-			if !a.selecting {
-				a.annotateNext = false // else it is for the area being drawn
-			}
-			a.mu.Unlock()
-			return
+	go a.startSelecting()
+}
+
+func (a *App) startSelecting() {
+	a.mu.Lock()
+	if a.selecting || a.dragging || a.annotating {
+		if !a.selecting {
+			a.annotateNext = false // else it is for the area being drawn
 		}
-		a.selecting = true
-		shape := a.currentRectLocked()
 		a.mu.Unlock()
-		debugf("select start")
-		if err := a.ui.Select(shape); err != nil {
-			a.mu.Lock()
-			a.selecting, a.annotateNext = false, false
-			a.mu.Unlock()
-			notify("Could not select an area", err.Error())
-		}
-	}()
+		return
+	}
+	a.selecting = true
+	shape := a.currentRectLocked()
+	a.mu.Unlock()
+	debugf("select start")
+	if err := a.ui.Select(shape); err != nil {
+		a.mu.Lock()
+		a.selecting, a.annotateNext = false, false
+		a.mu.Unlock()
+		notify("Could not select an area", err.Error())
+	}
 }
 
 // onSelected pins the frame to the area drawn, then takes the screenshot,
