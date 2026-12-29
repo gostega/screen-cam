@@ -193,6 +193,41 @@ func TestWriteKeepsTheOldFileUntilDone(t *testing.T) {
 	}
 }
 
+func TestWriteRefusesALinkToNothing(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "link.png")
+	os.Symlink("gone.png", link)
+	if err := Write(link, []byte("x")); err == nil {
+		t.Error("it said it had saved")
+	}
+	if s, err := os.Lstat(link); err != nil || s.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced")
+	}
+}
+
+// A replaced file stays in its group, where the user belongs to more than one.
+func TestWriteKeepsTheGroup(t *testing.T) {
+	gs, _ := os.Getgroups()
+	for _, g := range gs {
+		if g == os.Getegid() {
+			continue
+		}
+		p := filepath.Join(t.TempDir(), "a.png")
+		os.WriteFile(p, []byte("old"), 0o640)
+		if err := os.Chown(p, -1, g); err != nil {
+			continue
+		}
+		if err := Write(p, []byte("new")); err != nil {
+			t.Fatal(err)
+		}
+		s, _ := os.Stat(p)
+		if got := int(s.Sys().(*syscall.Stat_t).Gid); got != g || s.Mode().Perm() != 0o640 {
+			t.Errorf("group %d and mode %v, want %d", got, s.Mode(), g)
+		}
+		return
+	}
+	t.Skip("needs a second group")
+}
+
 // A new file is as private as the user's umask makes any other.
 func TestWriteHonoursTheUmask(t *testing.T) {
 	old := syscall.Umask(0o077)

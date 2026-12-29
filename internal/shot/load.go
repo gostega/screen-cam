@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/image/bmp"
@@ -192,14 +193,16 @@ func EncodeAs(format string, img image.Image) ([]byte, error) {
 func Write(path string, data []byte) error {
 	if p, err := filepath.EvalSymlinks(path); err == nil {
 		path = p // replace the file, not the link to it
+	} else if _, e := os.Lstat(path); e == nil {
+		return err // a link to something that has gone
 	}
-	var mode os.FileMode       // to give it, if there is a file to take that from
+	var old os.FileInfo        // the file to be replaced, if there is one
 	perm := os.FileMode(0o644) // less the umask, as for any new file
 	if s, err := os.Stat(path); err == nil {
 		if !s.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a file", path)
 		}
-		mode, perm = s.Mode().Perm(), 0o600
+		old, perm = s, 0o600
 		// Renaming over a read-only file would work, and ignore what
 		// read-only is for.
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
@@ -215,8 +218,8 @@ func Write(path string, data []byte) error {
 	}
 	defer os.Remove(f.Name()) // does nothing once it is renamed
 	_, err = f.Write(data)
-	if mode != 0 {
-		if e := f.Chmod(mode); err == nil {
+	if old != nil {
+		if e := likeOld(f, old); err == nil {
 			err = e
 		}
 	}
@@ -230,4 +233,20 @@ func Write(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// likeOld gives f the group and permissions of old. If the group can't be
+// kept, whoever is in the new one gets no more than everybody else.
+func likeOld(f *os.File, old os.FileInfo) error {
+	mode := old.Mode().Perm()
+	was, ok1 := old.Sys().(*syscall.Stat_t)
+	now, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	is, ok2 := now.Sys().(*syscall.Stat_t)
+	if ok1 && ok2 && was.Gid != is.Gid && f.Chown(-1, int(was.Gid)) != nil {
+		mode = mode&^0o070 | mode&0o007<<3
+	}
+	return f.Chmod(mode)
 }
