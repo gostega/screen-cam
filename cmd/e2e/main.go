@@ -516,7 +516,7 @@ func main() {
 	// The full list, beside the frame and level with it.
 	const panelX, panelY = right, 660 - border
 	inPanel := func(dy int) bool { return screenPix(panelX+1, panelY+dy) == hintBG }
-	listH := 8 + 4*16 + 7 + 10*16 + 7 + 16
+	listH := 8 + 4*16 + 7 + 11*16 + 7 + 16
 	check("nothing beside the frame until asked", !inPanel(2), "")
 	chord('h')
 	time.Sleep(300 * time.Millisecond)
