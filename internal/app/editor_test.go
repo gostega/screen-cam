@@ -582,7 +582,7 @@ func TestDialogs(t *testing.T) {
 	os.Setenv("PATH", path)
 	// The real one, but saying which process it is, so only that is stopped.
 	pid := filepath.Join(d.dir, "pid")
-	os.WriteFile(filepath.Join(bin, "zenity"), []byte("#!/bin/sh\necho $$ > '"+pid+"'\nexec "+zenity+" \"$@\"\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "zenity"), []byte("#!/bin/sh\necho $$ > '"+pid+"'\nexec '"+zenity+"' \"$@\"\n"), 0o755)
 	pic := filepath.Join(d.dir, "a <b> & 日本.png")
 	os.WriteFile(pic, nil, 0o644)
 	for name, ask := range map[string]func() (string, bool, error){
