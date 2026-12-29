@@ -147,14 +147,17 @@ func (a *App) toggleList() {
 // puts the frame up for the list to sit beside, until the list is turned off,
 // the camera starts or a new area is drawn. It never starts the camera.
 func (a *App) setListShown(on bool) {
-	if a.busy() {
-		return
-	}
 	px, py, err := a.ui.Pointer()
 	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
+		return
+	}
 	a.conf.ShowList = on
 	c := a.conf
-	hide := !on && a.helping && !a.waiting
+	if !on && a.helping && !a.waiting {
+		a.ui.Hide() // still locked, so not once an editor has opened
+	}
 	a.helping = on && !a.live
 	var show viewport.Rect
 	if a.helping {
@@ -167,13 +170,12 @@ func (a *App) setListShown(on bool) {
 		show = a.rect
 	}
 	a.mu.Unlock()
-	if hide {
-		a.ui.Hide()
-	}
 	a.refresh()
-	if show.W > 0 {
+	a.mu.Lock()
+	if show.W > 0 && !a.annotating {
 		a.ui.Move(show)
 	}
+	a.mu.Unlock()
 	a.saveConfig(c, "Could not save the shortcut list setting")
 }
 

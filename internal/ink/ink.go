@@ -4,10 +4,13 @@
 package ink
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
+	"sync"
 
 	"golang.org/x/image/vector"
 )
@@ -62,6 +65,61 @@ func (s *Shape) Fill(dst *image.RGBA, c color.Color) {
 	if !b.Overlaps(dst.Bounds()) {
 		return
 	}
+	draw.DrawMask(dst, b, image.NewUniform(c), image.Point{}, s.mask(b), image.Point{}, draw.Over)
+}
+
+// Large shapes keep their masks, because an editor paints the same ones over
+// and over, a little at a time. Clipping what is rasterized instead would
+// round differently at the clip's edges.
+const (
+	keepFrom = 1 << 16 // pixels; smaller ones are as quick to make again
+	keepMost = 64 << 20
+)
+
+var kept struct {
+	sync.Mutex
+	masks []keptMask // latest used last
+	size  int
+}
+
+type keptMask struct {
+	key  string
+	mask *image.Alpha
+}
+
+// mask is how much of each pixel in b, its bounds, the shape covers.
+func (s *Shape) mask(b image.Rectangle) *image.Alpha {
+	n := b.Dx() * b.Dy()
+	if n < keepFrom || n > keepMost {
+		return s.rasterize(b)
+	}
+	var key []byte
+	for _, poly := range s.polys {
+		key = binary.LittleEndian.AppendUint32(key, uint32(len(poly)))
+		for _, p := range poly {
+			key = binary.LittleEndian.AppendUint64(key, math.Float64bits(p.X))
+			key = binary.LittleEndian.AppendUint64(key, math.Float64bits(p.Y))
+		}
+	}
+	kept.Lock()
+	defer kept.Unlock()
+	for i, k := range kept.masks {
+		if k.key == string(key) {
+			kept.masks = append(slices.Delete(kept.masks, i, i+1), k)
+			return k.mask
+		}
+	}
+	m := s.rasterize(b)
+	kept.masks = append(kept.masks, keptMask{string(key), m})
+	kept.size += n
+	for kept.size > keepMost {
+		kept.size -= len(kept.masks[0].mask.Pix)
+		kept.masks = slices.Delete(kept.masks, 0, 1)
+	}
+	return m
+}
+
+func (s *Shape) rasterize(b image.Rectangle) *image.Alpha {
 	z := vector.NewRasterizer(b.Dx(), b.Dy())
 	at := func(p P) (float32, float32) { return float32(p.X - float64(b.Min.X)), float32(p.Y - float64(b.Min.Y)) }
 	for _, poly := range s.polys {
@@ -75,7 +133,7 @@ func (s *Shape) Fill(dst *image.RGBA, c color.Color) {
 	// mask of its own, and the clipped drawing is left to image/draw.
 	mask := image.NewAlpha(image.Rect(0, 0, b.Dx(), b.Dy()))
 	z.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
-	draw.DrawMask(dst, b, image.NewUniform(c), image.Point{}, mask, image.Point{}, draw.Over)
+	return mask
 }
 
 // Ellipse is the polygon round (cx, cy).

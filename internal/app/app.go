@@ -42,6 +42,7 @@ type App struct {
 
 	selecting    bool        // an area is being drawn; the camera holds its picture
 	annotating   bool        // the frame is being marked up; the camera holds its picture
+	grabMu       sync.Mutex  // held while the camera decides on a picture and takes it
 	annotateNext bool        // what is being selected is to be annotated
 	drawn        bool        // the frame is an area the user drew: no presets above it
 	waiting      bool        // camera off, frame left up until the screenshot key
@@ -174,10 +175,10 @@ func (a *App) toggle() {
 	if live && a.pinned && a.rect.W == 0 {
 		a.rect = viewport.CenteredOn(a.screenW/2, a.screenH/2, a.w, a.h, a.screenW, a.screenH)
 	}
-	a.mu.Unlock()
-	if !live && !a.busy() {
+	if !live && !a.annotating {
 		a.ui.Hide()
 	}
+	a.mu.Unlock()
 	a.refresh()
 }
 
@@ -231,10 +232,11 @@ func (a *App) currentRectLocked() viewport.Rect {
 }
 
 func (a *App) scale(f float64) {
-	if a.busy() {
+	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
 	r := viewport.Scaled(a.currentRectLocked(), f, a.screenW, a.screenH)
 	a.applyRectLocked(r)
 	a.mu.Unlock()
@@ -243,10 +245,11 @@ func (a *App) scale(f float64) {
 }
 
 func (a *App) nextAspect() {
-	if a.busy() {
+	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
 	r := viewport.NextAspect(a.currentRectLocked(), a.screenW, a.screenH)
 	a.applyRectLocked(r)
 	a.mu.Unlock()
@@ -276,19 +279,19 @@ func (a *App) hideSoonLocked() {
 	a.hideTimer = time.AfterFunc(2*time.Second, func() {
 		a.mu.Lock()
 		// A drag or a new selection hides it when it ends instead.
-		hide := !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting && !a.annotating
-		a.mu.Unlock()
-		if hide {
+		if !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting && !a.annotating {
 			a.ui.Hide()
 		}
+		a.mu.Unlock()
 	})
 }
 
 func (a *App) togglePin() {
-	if a.busy() {
+	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
 	a.pinned = !a.pinned
 	a.drawn = a.drawn && a.pinned
 	if a.pinned && a.rect.W == 0 {
@@ -299,12 +302,11 @@ func (a *App) togglePin() {
 	if dismiss {
 		a.waiting = false
 	}
-	hide := dismiss && !a.helping
+	if dismiss && !a.helping {
+		a.ui.Hide() // still locked, so not once an editor has opened
+	}
 	a.mu.Unlock()
 	a.ui.SetPinned(pinned)
-	if hide {
-		a.ui.Hide()
-	}
 	a.refresh()
 }
 

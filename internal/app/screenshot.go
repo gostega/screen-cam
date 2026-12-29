@@ -25,7 +25,11 @@ func (a *App) screenshot() {
 	go func() {
 		a.shotMu.Lock()
 		defer a.shotMu.Unlock()
-		a.takeScreenshot(true)
+		// An editor can have opened since. It takes shotMu after it says so
+		// and before it shows, so one that hasn't yet can't until this is done.
+		if !a.busy() {
+			a.takeScreenshot(true)
+		}
 	}()
 }
 

@@ -40,6 +40,38 @@ func TestPlaceBar(t *testing.T) {
 	}
 }
 
+// A bar with a grip can be dragged anywhere, and the status line must not
+// cover it there.
+func TestStatusKeepsOffADraggedBar(t *testing.T) {
+	screen := image.Rect(0, 0, 1920, 1080)
+	p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: image.Rect(0, 30, 1920, 1080)}
+	p.ed.bar.grip = true
+	size := barSize(barKind{grip: true})
+	for y := 0; y <= 1080-size.Y; y += 5 {
+		for _, x := range []int{0, 700, 1920 - size.X} {
+			p.barAt = image.Rectangle{Max: size}.Add(image.Pt(x, y))
+			p.placeStatus()
+			if p.statusAt.Overlaps(p.barAt) || !p.statusAt.In(screen) {
+				t.Fatalf("the bar is at %v and the status line at %v", p.barAt, p.statusAt)
+			}
+		}
+	}
+}
+
+func TestOldKeysyms(t *testing.T) {
+	for sym, want := range map[uint32]rune{
+		0x1b1: 'ą', 0x1a1: 'Ą', 0x1ea: 'ę', 0x1f0: 'đ', 0x1b9: 'š', // Polish, Croatian, Czech
+		0x6c1: 'а', 0x6e1: 'А', 0x6da: 'з', 0x6df: 'ъ', 0x6a3: 'ё', 0x6b3: 'Ё', 0x6a6: 'і', 0x6bd: 'Ґ',
+		0x7e1: 'α', 0x7c1: 'Α', 0x7f2: 'σ', 0x7f3: 'ς', 0x7f9: 'ω', 0x7b1: 'ά',
+		0x13bd: 'œ', 0x2a1: 'Ħ', 0x3b3: 'ŗ',
+		0x1a0: 0, 0x5c7: 0, 0xff0d: 0, 0xffe1: 0, 0x7a6: 0,
+	} {
+		if r := keysymRune(sym); r != want {
+			t.Errorf("keysym %#x is %q, want %q", sym, r, want)
+		}
+	}
+}
+
 func TestKeyboard(t *testing.T) {
 	// Codes 8-12: a, 1, German ß (AltGr \), keypad 5, a Cyrillic key.
 	kb := keyboard{min: 8, per: 6, syms: []uint32{
@@ -60,6 +92,7 @@ func TestKeyboard(t *testing.T) {
 		{10, 0, 'ß', 0xdf}, {10, stateAlt3, '\\', '\\'},
 		{11, stateNum, '5', 0xffb5}, {11, 0, 0, 0xff9d},
 		{12, 1 << 13, 'с', 'c'}, // typed as с, and still the circle tool
+		{8, config.Shift | stateCaps, 'a', 'A'}, {9, config.Shift | stateCaps, '!', '!'}, {12, 1<<13 | stateCaps, 'С', 'c'},
 		{200, 0, 0, 0},
 	} {
 		if k := kb.key(tt.code, tt.state); k.Rune != tt.r || k.Sym != tt.sym {

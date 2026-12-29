@@ -121,6 +121,10 @@ func (a *App) runEditor(r viewport.Rect) (copied, moved bool, err error) {
 		return "", true
 	})
 
+	// The camera may have decided on a picture just before a.annotating was
+	// set. Let it finish, so the editor can't be in it.
+	a.grabMu.Lock()
+	a.grabMu.Unlock()
 	a.ui.SetAnnotating(true)
 	a.ui.Move(r)
 	win, err := edit.OpenInPlace(ed, image.Pt(r.X, r.Y))

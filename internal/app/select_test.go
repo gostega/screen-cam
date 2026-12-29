@@ -182,3 +182,16 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 		t.Errorf("an old refresh won %d times out of 300", stale)
 	}
 }
+
+// Asking for another selection while an area is being drawn for the editor
+// must not turn it into a screenshot.
+func TestASecondSelectionKeepsTheFirstsPurpose(t *testing.T) {
+	a := &App{selecting: true, annotateNext: true}
+	a.selectArea()
+	time.Sleep(50 * time.Millisecond)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.annotateNext {
+		t.Error("the area being drawn is no longer for the editor")
+	}
+}

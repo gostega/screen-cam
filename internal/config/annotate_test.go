@@ -32,3 +32,17 @@ func TestOldFileGetsTheAnnotateShortcut(t *testing.T) {
 		t.Errorf("the shortcut is %q, error %v", c.Shortcuts.Annotate, err)
 	}
 }
+
+// If the user had given that key to something else, theirs keeps working.
+func TestAnUpgradeTakesNobodysKey(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(`{"shortcuts":{"toggle":"alt+ctrl+e"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // and again from the file it wrote
+		c, err := LoadConfig(p)
+		if err != nil || c.Shortcuts.Toggle != "alt+ctrl+e" || c.Shortcuts.Annotate != "" {
+			t.Errorf("toggle is %q and annotate %q, error %v", c.Shortcuts.Toggle, c.Shortcuts.Annotate, err)
+		}
+	}
+}
