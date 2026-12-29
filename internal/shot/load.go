@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -51,12 +52,16 @@ func Load(data []byte) (*Loaded, error) {
 		return nil, err
 	}
 	b := src.Bounds()
-	img := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	at := image.Rect(0, 0, b.Dx(), b.Dy())
+	img := image.NewRGBA(at)
+	if format == "gif" { // its first frame can be a part of the picture
+		at, img = b, image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+	}
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.Draw(img, img.Bounds(), src, b.Min, draw.Over)
+	draw.Draw(img, at, src, b.Min, draw.Over)
 	l := &Loaded{Image: img, Format: format}
 	if o, ok := src.(interface{ Opaque() bool }); ok {
-		l.Clear = !o.Opaque()
+		l.Clear = !o.Opaque() || !img.Bounds().In(at)
 	}
 	if format == "jpeg" {
 		l.Image = turn(img, orientation(data))
@@ -68,6 +73,10 @@ func Load(data []byte) (*Loaded, error) {
 // what a file without one is.
 func orientation(jpg []byte) int {
 	for i := 2; i+4 <= len(jpg) && jpg[i] == 0xff; {
+		if jpg[i+1] == 0xff { // a marker can have any number of these before it
+			i++
+			continue
+		}
 		marker, n := jpg[i+1], int(binary.BigEndian.Uint16(jpg[i+2:]))
 		if marker == 0xda || n < 2 || i+2+n > len(jpg) { // the picture itself
 			break
@@ -184,12 +193,13 @@ func Write(path string, data []byte) error {
 	if p, err := filepath.EvalSymlinks(path); err == nil {
 		path = p // replace the file, not the link to it
 	}
-	mode := os.FileMode(0o644)
+	var mode os.FileMode       // to give it, if there is a file to take that from
+	perm := os.FileMode(0o644) // less the umask, as for any new file
 	if s, err := os.Stat(path); err == nil {
 		if !s.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a file", path)
 		}
-		mode = s.Mode().Perm()
+		mode, perm = s.Mode().Perm(), 0o600
 		// Renaming over a read-only file would work, and ignore what
 		// read-only is for.
 		f, err := os.OpenFile(path, os.O_WRONLY, 0)
@@ -198,14 +208,17 @@ func Write(path string, data []byte) error {
 		}
 		f.Close()
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".screen-cam-*")
+	tmp := filepath.Join(filepath.Dir(path), fmt.Sprintf(".screen-cam-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name()) // does nothing once it is renamed
 	_, err = f.Write(data)
-	if e := f.Chmod(mode); err == nil {
-		err = e
+	if mode != 0 {
+		if e := f.Chmod(mode); err == nil {
+			err = e
+		}
 	}
 	if e := f.Sync(); err == nil {
 		err = e

@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -127,6 +128,24 @@ func TestLoadFormats(t *testing.T) {
 	}
 }
 
+// A GIF's first frame can be a part of the picture.
+func TestLoadGIFWithASmallFirstFrame(t *testing.T) {
+	red := color.RGBA{0xff, 0, 0, 0xff}
+	f := image.NewPaletted(image.Rect(20, 30, 40, 50), color.Palette{red})
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, &gif.GIF{Image: []*image.Paletted{f}, Delay: []int{0}, Config: image.Config{Width: 100, Height: 80}}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	white := color.RGBA{0xff, 0xff, 0xff, 0xff}
+	if l.Image.Bounds() != image.Rect(0, 0, 100, 80) || l.Image.RGBAAt(25, 35) != red || l.Image.RGBAAt(5, 5) != white || !l.Clear {
+		t.Errorf("%v, clear=%v, %v in the frame, %v outside", l.Image.Bounds(), l.Clear, l.Image.RGBAAt(25, 35), l.Image.RGBAAt(5, 5))
+	}
+}
+
 func TestLoadTransparent(t *testing.T) {
 	img := image.NewNRGBA(image.Rect(0, 0, 10, 10))
 	img.Set(5, 5, color.NRGBA{0xff, 0, 0, 0xff})
@@ -171,6 +190,19 @@ func TestWriteKeepsTheOldFileUntilDone(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".screen-cam-*")); len(left) > 0 {
 		t.Errorf("left behind %v", left)
+	}
+}
+
+// A new file is as private as the user's umask makes any other.
+func TestWriteHonoursTheUmask(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	p := filepath.Join(t.TempDir(), "new.png")
+	if err := Write(p, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := os.Stat(p); s.Mode().Perm() != 0o600 {
+		t.Errorf("the mode is %v", s.Mode())
 	}
 }
 
