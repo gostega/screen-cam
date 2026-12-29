@@ -26,7 +26,7 @@ REPO_URL=https://github.com/gostega/screen-cam
 RELEASES=${SCREEN_CAM_RELEASES:-$REPO_URL/releases}
 PREFIX=${PREFIX:-$HOME/.local}
 BIN=$PREFIX/bin/screen-cam
-APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+APPS=${SCREEN_CAM_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications} # the Makefile passes its own
 AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
 DEVICE_NR=10
 
@@ -86,7 +86,14 @@ stop_app() {
 # releases that can edit one. Where the desktop names no default viewer, the
 # newest entry can become it, so put back whatever opened each type before.
 open_with() {
-  "$BIN" --help | grep -q 'screen-cam edit' || return 0
+  if ! "$BIN" --help | grep -q 'screen-cam edit'; then
+    if [ -e "$APPS/screen-cam-edit.desktop" ]; then # from a newer release
+      rm -f "$APPS/screen-cam-edit.desktop"
+      if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$APPS" || true; fi
+    fi
+    return 0
+  fi
+  mkdir -p "$APPS"
   viewers=
   if command -v xdg-mime >/dev/null 2>&1; then
     for t in png jpeg gif webp bmp; do

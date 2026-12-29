@@ -24,8 +24,10 @@ ok "open with entry" 'desktop-file-validate $E && grep -q "Exec=/home/u/.local/b
 ok "file managers list it" 'su u -c "gio mime image/webp" | grep -q screen-cam-edit.desktop'
 ok "the image viewer stays the default" 'su u -c "gio mime image/png" | head -1 | grep -q oldviewer.desktop && [ "$(su u -c "xdg-mime query default image/jpeg")" = oldviewer.desktop ]'
 mkdir -p /srv/old/latest/download; for a in amd64 arm64; do printf '#!/bin/sh\necho "screen-cam v0.3.1"\n' > /srv/old/latest/download/screen-cam-linux-$a; done
-(cd /srv/old/latest/download && sha256sum screen-cam-linux-* > SHA256SUMS); chmod -R a+rX /srv; rm -f $E
-out=$(r file:///srv/old "--no-camera-module --no-start"); ok "no entry for a release that can't edit" 'echo "$out" | grep -q "\[exit 0\]" && [ ! -e $E ]'
+(cd /srv/old/latest/download && sha256sum screen-cam-linux-* > SHA256SUMS); chmod -R a+rX /srv
+out=$(r file:///srv/old "--no-camera-module --no-start"); ok "going back to a release that can't edit removes it" 'echo "$out" | grep -q "\[exit 0\]" && [ ! -e $E ] && ! su u -c "gio mime image/webp" | grep -q screen-cam-edit'
+su u -c "cp /t/rel/latest/download/screen-cam-linux-$(dpkg --print-architecture) ~/.local/bin/screen-cam && SCREEN_CAM_APPS=\$HOME/other/apps XDG_DATA_HOME=\$HOME/none sh /t/install.sh --open-with"
+ok "the entry goes where make install says" '[ -e /home/u/other/apps/screen-cam-edit.desktop ] && [ ! -e $E ]'
 out=$(r file:///t/rel "--no-camera-module --no-start")
 echo "== uninstall"; out=$(r file:///t/rel "--uninstall"); ok "uninstall removes" '[ ! -e /home/u/.local/bin/screen-cam ] && [ ! -e /home/u/.config/autostart/screen-cam.desktop ] && [ ! -e $E ]'
 echo "== tampered"; out=$(r file:///t/bad ""); echo "$out" | tail -2; ok "tampered refused" 'echo "$out" | grep -q "checksum mismatch"'
