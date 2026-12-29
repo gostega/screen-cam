@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
+	"golang.org/x/sys/unix"
 )
 
 // Patterns are the image files Load can read, as a file dialog wants them.
@@ -219,7 +220,7 @@ func Write(path string, data []byte) error {
 	defer os.Remove(f.Name()) // does nothing once it is renamed
 	_, err = f.Write(data)
 	if old != nil {
-		if e := likeOld(f, old); err == nil {
+		if e := likeOld(f, path, old); err == nil {
 			err = e
 		}
 	}
@@ -235,9 +236,13 @@ func Write(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
-// likeOld gives f the group and permissions of old. If the group can't be
-// kept, whoever is in the new one gets no more than everybody else.
-func likeOld(f *os.File, old os.FileInfo) error {
+// likeOld gives f the group and permissions of old, the file at path. If the
+// group can't be kept, whoever is in the new one gets no more than everybody
+// else.
+func likeOld(f *os.File, path string, old os.FileInfo) error {
+	if err := copyACL(f, path); err != nil {
+		return fmt.Errorf("can't keep who may read it: %w", err)
+	}
 	mode := old.Mode().Perm()
 	was, ok1 := old.Sys().(*syscall.Stat_t)
 	now, err := f.Stat()
@@ -249,4 +254,23 @@ func likeOld(f *os.File, old os.FileInfo) error {
 		mode = mode&^0o070 | mode&0o007<<3
 	}
 	return f.Chmod(mode)
+}
+
+// copyACL gives f the access list of the file at path, or none if that has
+// none. A new file can get one from its folder, naming people the old file
+// didn't let in.
+func copyACL(f *os.File, path string) error {
+	const attr = "system.posix_acl_access"
+	acl := make([]byte, 64<<10) // the most Linux allows
+	n, err := unix.Getxattr(path, attr, acl)
+	if err == nil {
+		return unix.Fsetxattr(int(f.Fd()), attr, acl[:n], 0)
+	}
+	if err == unix.ENODATA {
+		err = unix.Fremovexattr(int(f.Fd()), attr)
+	}
+	if err == unix.ENODATA || err == unix.ENOTSUP {
+		return nil
+	}
+	return err
 }

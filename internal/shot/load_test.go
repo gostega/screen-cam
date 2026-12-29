@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -247,6 +248,42 @@ func TestSaveNewNeverReplaces(t *testing.T) {
 		p, err := SaveNew([]byte("x"), dir, "plan_marked")
 		if err != nil || filepath.Base(p) != want {
 			t.Errorf("saved %s, %v; want %s", p, err, want)
+		}
+	}
+}
+
+// A folder can give each new file an access list. The replacement must not let
+// in anyone the old file didn't, and must keep whoever it did.
+func TestWriteKeepsTheAccessList(t *testing.T) {
+	if _, err := exec.LookPath("setfacl"); err != nil {
+		t.Skip("needs setfacl")
+	}
+	dir := t.TempDir()
+	acl := func(p string) string {
+		out, err := exec.Command("getfacl", "-cpn", p).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	set := func(args ...string) {
+		if out, err := exec.Command("setfacl", args...).CombinedOutput(); err != nil {
+			t.Skipf("no access lists here: %s", out)
+		}
+	}
+	plain, shared := filepath.Join(dir, "plain.png"), filepath.Join(dir, "shared.png")
+	for _, p := range []string{plain, shared} {
+		os.WriteFile(p, []byte("old"), 0o640)
+	}
+	set("-m", "u:12345:r", shared)
+	set("-d", "-m", "u:23456:rw", dir)
+	for _, p := range []string{plain, shared} {
+		before := acl(p)
+		if err := Write(p, []byte("new")); err != nil {
+			t.Fatal(err)
+		}
+		if after := acl(p); after != before {
+			t.Errorf("%s had\n%sand now has\n%s", filepath.Base(p), before, after)
 		}
 	}
 }
