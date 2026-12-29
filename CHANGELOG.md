@@ -3,6 +3,25 @@
 All notable changes, newest first. One section per release, written from the
 commits by `jat release`. Every release says what upgrading does to your data.
 
+## v0.3.0 — 2026-12-29
+
+### Added
+
+- Ctrl+Shift+Space (or Select area in the tray) sets the frame by dragging a rectangle on the screen, and copies the area to the clipboard. Turn the copy off with Preferences ▸ Copy selected area to clipboard to adjust the frame first and copy it with Ctrl+Alt+X.
+- Your presets are shown above the frame, and Ctrl+Alt+H lists every shortcut beside it. Turn the presets off in Preferences.
+- Screen Cam can be driven from your desktop's own keyboard shortcuts or a script: screen-cam select, screenshot, toggle, preset 2 and more. screen-cam --help lists them.
+
+### Changed
+
+- Ctrl+Alt+F (F for follow) now switches between following the mouse and pinned; it was Ctrl+Alt+P.
+- The frame can now be as small as 4×4 pixels; the limit was 64×64.
+
+### Fixed
+
+- Resizing the frame no longer lags, whether by dragging, with the wheel or with the shortcuts.
+
+Upgrade: config change - the first start adds `show_presets`, `show_list`, `screenshot_on_select`, `shortcuts.select` (Ctrl+Shift+Space) and `shortcuts.list` (Ctrl+Alt+H) to `~/.config/screen-cam/config.json`, and adds `"list"` to `hints` if they are still the defaults. Every other value is kept, so an existing file still pins with Ctrl+Alt+P; set `shortcuts.pin` to "Ctrl+Alt+F" to use the new key.
+
 ## v0.2.0 — 2026-11-25
 
 - **Added:** a hint bar under the frame reminds you of two shortcuts
