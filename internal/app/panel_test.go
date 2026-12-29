@@ -57,7 +57,7 @@ func TestPresetItems(t *testing.T) {
 func TestListRows(t *testing.T) {
 	c, ps := config.Default(), config.DefaultPresets()[:1]
 	want := "[Ctrl+Alt+<number> presets:]\n1: Phone screen\n\n" +
-		"[Ctrl+Alt+<key>:]\nC: stop camera\nF: pin & resize\nX: screenshot\nS: save preset\nA: aspect\n=: bigger\n-: smaller\nscroll: bigger / smaller\nH: hide this list\n\n" +
+		"[Ctrl+Alt+<key>:]\nC: stop camera\nF: pin & resize\nX: screenshot\nE: annotate\nS: save preset\nA: aspect\n=: bigger\n-: smaller\nscroll: bigger / smaller\nH: hide this list\n\n" +
 		"Ctrl+Shift+Space: select area\n"
 	if got := lines(listRows(c, ps, -1, true, false)); got != want {
 		t.Errorf("defaults:\n%s", got)
@@ -68,7 +68,7 @@ func TestListRows(t *testing.T) {
 	c.Shortcuts.Save = ""
 	c.Shortcuts.Pin = "Super+F5"
 	want = "[ctrl+shift+<key>:]\nc: start camera\nSpace: select area\n\n" +
-		"[Ctrl+Alt+<key>:]\nX: screenshot\nA: aspect\n=: bigger\n-: smaller\nscroll: bigger / smaller\nH: hide this list\n\n" +
+		"[Ctrl+Alt+<key>:]\nX: screenshot\nE: annotate\nA: aspect\n=: bigger\n-: smaller\nscroll: bigger / smaller\nH: hide this list\n\n" +
 		"Super+F5: follow mouse\n"
 	if got := lines(listRows(c, nil, -1, false, true)); got != want {
 		t.Errorf("edited:\n%s", got)

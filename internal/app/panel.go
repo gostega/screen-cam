@@ -11,7 +11,7 @@ import (
 
 // listOrder is the shortcuts in the full list, in order. "scroll" is the
 // mouse wheel with scroll_modifiers.
-var listOrder = []string{"toggle", "pin", "screenshot", "save", "aspect", "bigger", "smaller", "scroll", "list", "select"}
+var listOrder = []string{"toggle", "pin", "screenshot", "annotate", "save", "aspect", "bigger", "smaller", "scroll", "list", "select"}
 
 // splitKey is "Ctrl+Alt+C" as its modifiers, both parsed and as written, and
 // the key alone.
@@ -147,6 +147,9 @@ func (a *App) toggleList() {
 // puts the frame up for the list to sit beside, until the list is turned off,
 // the camera starts or a new area is drawn. It never starts the camera.
 func (a *App) setListShown(on bool) {
+	if a.busy() {
+		return
+	}
 	px, py, err := a.ui.Pointer()
 	a.mu.Lock()
 	a.conf.ShowList = on

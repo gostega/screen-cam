@@ -20,6 +20,7 @@ import (
 var Actions = []struct{ Name, Does string }{
 	{"select", "draw the frame on the screen"},
 	{"screenshot", "take a screenshot of the frame"},
+	{"annotate", "mark up the frame, or an area you draw if there is none"},
 	{"toggle", "start or stop the camera"},
 	{"preset", "switch to a size preset: preset 1, preset 2, …"},
 	{"bigger", "make the frame bigger"},
@@ -173,9 +174,11 @@ func (a *App) do(words []string) error {
 	}
 	debugf("command %s", strings.Join(words, " "))
 	a.mu.Lock()
-	presets, camErr := len(a.presets), a.camErr
+	presets, camErr, annotating := len(a.presets), a.camErr, a.annotating
 	a.mu.Unlock()
 	switch {
+	case annotating && name != "toggle":
+		return errors.New("finish annotating first")
 	case name == "preset" && n > presets:
 		return fmt.Errorf("there is no preset %d; the last one is %d", n, presets)
 	case name == "preset":

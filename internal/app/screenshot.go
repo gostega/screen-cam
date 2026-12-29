@@ -19,6 +19,9 @@ import (
 // screenshot-flash). It runs off the caller's goroutine: the shortcut
 // arrives on the X event loop, which must not wait for a PNG encode.
 func (a *App) screenshot() {
+	if a.busy() {
+		return // it would have the editor in it
+	}
 	go func() {
 		a.shotMu.Lock()
 		defer a.shotMu.Unlock()
@@ -29,15 +32,11 @@ func (a *App) screenshot() {
 // takeScreenshot copies the frame area to the clipboard and, with toFile,
 // saves it as well.
 func (a *App) takeScreenshot(toFile bool) {
-	if a.shotX == nil {
-		x, err := capture.Connect()
-		if err != nil {
-			a.shotFailed("Screenshot failed", err)
-			return
-		}
-		a.shotX = x
+	x, err := a.shotConn()
+	if err != nil {
+		a.shotFailed("Screenshot failed", err)
+		return
 	}
-	x := a.shotX
 
 	// The frame as it stands: live, where the camera last drew it; off, where
 	// it would be — the pinned spot, or around the pointer (S5).
@@ -111,6 +110,18 @@ func (a *App) takeScreenshot(toFile bool) {
 	default:
 		a.shotFailed("Screenshot failed", fmt.Errorf("%v; %v", clipErr, saveErr))
 	}
+}
+
+// shotConn is the screenshots' X connection. Called with a.shotMu held.
+func (a *App) shotConn() (*capture.X, error) {
+	if a.shotX == nil {
+		x, err := capture.Connect()
+		if err != nil {
+			return nil, err
+		}
+		a.shotX = x
+	}
+	return a.shotX, nil
 }
 
 func (a *App) toClipboard(png []byte) error {
@@ -199,6 +210,8 @@ func hintLabel(name string, live, pinned bool) string {
 		return "select area"
 	case "list":
 		return "shortcuts list"
+	case "annotate":
+		return "annotate"
 	}
 	return name // bigger, smaller, aspect, screenshot
 }

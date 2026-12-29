@@ -73,7 +73,7 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 // frameRect is this frame's viewport: centred on the pointer when following,
 // where it was left when pinned. It also moves the outline to match. hold
 // means keep sending the last picture: an area is being drawn, and its
-// outline could cross the frame, or the panel beside the frame has only just
+// outline could cross the frame, or the frame is being annotated, or the panel beside the frame has only just
 // gone, and a compositor may still show it. The camera must never see either.
 func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	a.mu.Lock()
@@ -81,7 +81,7 @@ func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	if !a.live {
 		return viewport.Rect{}, false, false
 	}
-	if a.selecting {
+	if a.selecting || a.annotating {
 		return a.rect, true, true
 	}
 	if !a.pinned && !a.dragging {

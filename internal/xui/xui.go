@@ -87,7 +87,8 @@ type UI struct {
 	hintBox   [4]int      // its x, y, w, h while shown
 	presets   presetBar
 	panel     panel
-	flashGen  int // bumped by each Flash, so a newer one takes over
+	bare      bool // only the outline: the frame is being annotated
+	flashGen  int  // bumped by each Flash, so a newer one takes over
 
 	keys      map[keyKey]string // grabbed key -> action
 	scrollMod uint16
@@ -326,6 +327,17 @@ func mix(a, b uint32, i, n int) uint32 {
 	return out
 }
 
+// SetAnnotating leaves only the outline round the frame, for the editor to put
+// its own toolbar and status line there. It shows even with "Show outline"
+// off, because it is the edge of what can be drawn on.
+func (u *UI) SetAnnotating(on bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.bare = on
+	u.raisedAt = time.Time{}
+	u.layout()
+}
+
 // Move puts the outline around r.
 func (u *UI) Move(r viewport.Rect) {
 	u.mu.Lock()
@@ -373,6 +385,9 @@ func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible, raise bool) {
 func (u *UI) layout() {
 	r, on := u.rect, u.rect.W > 0
 	shown, pinned, text := u.shown, u.pinned, u.tagMsg
+	if u.bare {
+		shown, pinned, text = true, false, ""
+	}
 	if s := u.sel; s != nil {
 		// The area being drawn stands in for the frame. Its outline shows
 		// even with "Show outline" off: there is nothing else to draw by.
@@ -453,9 +468,10 @@ func (u *UI) layout() {
 		u.tagText = text
 		u.paintTag()
 	}
-	u.layoutHint(r, on && u.sel == nil, raise)
-	u.layoutPresets(r, on && u.sel == nil, raise)
-	u.layoutPanel(r, on && u.sel == nil, raise)
+	extras := on && u.sel == nil && !u.bare
+	u.layoutHint(r, extras, raise)
+	u.layoutPresets(r, extras, raise)
+	u.layoutPanel(r, extras, raise)
 }
 
 // insideScreen trims r so that an outline around it is on screen. Only for an

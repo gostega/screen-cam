@@ -34,6 +34,7 @@ type Shortcuts struct {
 	Screenshot string `json:"screenshot"`
 	Select     string `json:"select"`
 	List       string `json:"list"`
+	Annotate   string `json:"annotate"`
 	PresetMods string `json:"preset_modifiers"`
 	ScrollMods string `json:"scroll_modifiers"`
 }
@@ -70,7 +71,7 @@ func Default() Config {
 			Toggle: "Ctrl+Alt+C", Bigger: "Ctrl+Alt+=", Smaller: "Ctrl+Alt+-",
 			Aspect: "Ctrl+Alt+A", Pin: "Ctrl+Alt+F", Save: "Ctrl+Alt+S",
 			Screenshot: "Ctrl+Alt+X", Select: "Ctrl+Shift+Space",
-			List:       "Ctrl+Alt+H",
+			List: "Ctrl+Alt+H", Annotate: "Ctrl+Alt+E",
 			PresetMods: "Ctrl+Alt", ScrollMods: "Ctrl+Alt",
 		},
 	}
@@ -109,7 +110,7 @@ func (s Shortcuts) ByName() map[string]string {
 	return map[string]string{
 		"toggle": s.Toggle, "bigger": s.Bigger, "smaller": s.Smaller, "aspect": s.Aspect,
 		"pin": s.Pin, "save": s.Save, "screenshot": s.Screenshot,
-		"select": s.Select, "list": s.List,
+		"select": s.Select, "list": s.List, "annotate": s.Annotate,
 	}
 }
 

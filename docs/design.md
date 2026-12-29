@@ -117,7 +117,36 @@ app take keys (Wayland itself is still a non-goal).
 ## Annotating a screenshot (issue #13)
 
 Proposal v1, 2026-12-30: https://claude.ai/artifact/AHS1NBAhHNNbm9qxve2Giz
-(A1–A10). **Verdict: pending. Don't build the editor before it.**
+(A1–A10). **Verdict: accepted with one change, 2026-12-30.**
+
+- **A7, saving over the original is allowed, on purpose.** The proposal never
+  overwrote an opened image. The maintainer: *""never" overwritten is a bit
+  strong. I'd like to have the option to save over the original, but as a
+  conscious choice like 'file > save (overwrite original)' with no shortcut
+  key"*. So Ctrl+S still saves a copy, and the File menu gets a separate item.
+- **Later:** crop ("lower priority"), and a solid black box beside pixelate
+  ("having both is good in certain circumstances, but for now pixelate is the
+  more important one").
+- **A8 changes the spec:** its non-goal is now overlays other than the user's
+  own markup on a frozen picture.
+
+Built as four pull requests: the tools and the in-place editor; the window and
+opening images; the saving preferences; markup on the camera.
+
+Choices made while building:
+
+- **The in-place editor asks for the keyboard focus; it doesn't grab the
+  keyboard**, as drawing an area does. An editor can stay open for minutes, and
+  a grab that long would keep the screen from locking. So clicking another
+  window takes the keyboard there, and clicking the picture brings it back. It
+  gives the focus back when it closes.
+- **While annotating, only the camera shortcut works.** Anything that moves or
+  resizes the frame is ignored, and a command from another launch is refused.
+- **Pixelate blocks are at least 14 pixels**, and up to 32 for a tall area,
+  because tall usually means large text. They average the original picture only.
+- **A bar that has to lie over the picture has a grip** to drag it by. It was
+  not in the mock.
+- **`golang.org/x/text`** comes in with the font package; the marks use Go Bold.
 
 Settled by the maintainer beforehand, 2026-12-30:
 
@@ -132,7 +161,7 @@ Settled by the maintainer beforehand, 2026-12-30:
   copies. Ctrl+S saves to the folder in the preferences, or asks if that is the
   preference or no folder is set.
 - **Markup on a call** is wanted, *"but that should be a toggle"*. It moves
-  the "overlays" non-goal in `spec.md`, so it is put to him as A8.
+  the "overlays" non-goal in `spec.md`, which A8 asked about.
 - **Later, issue #22:** other styles and colours for the number circles. The
   first version has the dark circle only.
 
