@@ -41,6 +41,7 @@ type App struct {
 	badHints string // unknown names in "hints", last reported
 
 	selecting bool        // an area is being drawn; the camera holds its picture
+	drawn     bool        // the frame is an area the user drew: no presets above it
 	waiting   bool        // camera off, frame left up until the screenshot key
 	helping   bool        // camera off, frame left up to show the shortcut list
 	hideTimer *time.Timer // takes a frame shown with the camera off away again
@@ -183,7 +184,7 @@ func (a *App) selectPreset(i int) {
 		return
 	}
 	p := a.presets[i]
-	a.w, a.h, a.active = p.W, p.H, i
+	a.w, a.h, a.active, a.drawn = p.W, p.H, i, false
 	a.resizePinnedLocked()
 	startLive := !a.live && a.camErr == nil // a preset key also starts the camera
 	a.live = a.live || startLive
@@ -268,6 +269,7 @@ func (a *App) hideSoonLocked() {
 func (a *App) togglePin() {
 	a.mu.Lock()
 	a.pinned = !a.pinned
+	a.drawn = a.drawn && a.pinned
 	if a.pinned && a.rect.W == 0 {
 		a.rect = a.currentRectLocked()
 	}

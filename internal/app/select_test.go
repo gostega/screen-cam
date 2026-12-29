@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gostega/screen-cam/internal/capture"
 	"github.com/gostega/screen-cam/internal/config"
 	"github.com/gostega/screen-cam/internal/viewport"
 	"github.com/gostega/screen-cam/internal/xui"
@@ -64,4 +65,69 @@ func TestFrameGoesAfterSelecting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNoPresetsOnADrawnFrame looks at the display itself for the presets above
+// the frame, before and after an area is drawn, and for what brings them back.
+func TestNoPresetsOnADrawnFrame(t *testing.T) {
+	d := os.Getenv("SCREEN_CAM_TEST_DISPLAY")
+	if d == "" || d != os.Getenv("DISPLAY") {
+		t.Skip("needs SCREEN_CAM_TEST_DISPLAY=$DISPLAY on a throwaway display")
+	}
+	x, err := capture.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	a := &App{conf: config.Default(), presets: config.DefaultPresets(), active: 1, w: 640, h: 480,
+		live: true, pinned: true, rect: viewport.Rect{X: 900, Y: 600, W: 640, H: 480},
+		configPath: filepath.Join(t.TempDir(), "config.json")}
+	if a.ui, err = xui.New(xui.Events{}); err != nil {
+		t.Fatal(err)
+	}
+	defer a.ui.Close()
+	a.screenW, a.screenH = a.ui.ScreenSize()
+	a.conf.ScreenshotOnSelect = false // its tag would be up there too
+	a.ui.SetOutline(true)
+	a.ui.SetPinned(true)
+	go a.ui.Run()
+	a.ui.Move(a.rect)
+	a.refresh()
+
+	// The bar ends level with the frame's right edge, above the handles. The
+	// tag starts at the left and is shorter than any frame here.
+	check := func(when string, want bool) {
+		t.Helper()
+		time.Sleep(150 * time.Millisecond)
+		r := a.ui.Shown()
+		img, err := x.Grab(x.Root(), r.X+r.W-2, r.Y-60, 1, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := false
+		for i := 0; i < len(img); i += 4 {
+			got = got || img[i+2] == 0xff && img[i+1] == 0x4a && img[i] == 0x3a
+		}
+		if got != want {
+			t.Errorf("%s: presets on screen %v, want %v", when, got, want)
+		}
+	}
+	draw := func() { a.onSelected(viewport.Rect{X: 300, Y: 200, W: 600, H: 400}, true); a.ui.Move(a.rect) }
+
+	check("pinned with the shortcut", true)
+	draw()
+	check("an area drawn", false)
+	a.scale(1.1)
+	check("the drawn frame resized", false)
+	a.selectPreset(1)
+	check("a preset chosen", true)
+	draw()
+	a.onSelected(viewport.Rect{}, false)
+	check("the next selection cancelled", false)
+	a.togglePin()
+	a.ui.Move(a.rect)
+	check("following the mouse", true)
+	draw()
+	a.setPresetsShown(true)
+	check("the preference turned on", true)
 }

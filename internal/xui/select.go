@@ -160,6 +160,9 @@ func (u *UI) endSelect(ok bool) {
 	xproto.UngrabKeyboard(u.c, xproto.TimeCurrentTime)
 	if ok {
 		u.rect, u.pinned = r, true
+		// The app keeps the presets off a drawn frame. Doing it here as well
+		// stops them flashing up before it hears about this one.
+		u.presets.on = false
 	}
 	u.raisedAt = time.Time{}
 	u.layout()

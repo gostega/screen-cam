@@ -71,6 +71,11 @@ Proposal v1, 2026-12-28: https://claude.ai/artifact/JDQeZN2ncW1pBMPdeFdoTP
   maintainer: *"don't make them disappear while moving, it's distracting. leave
   it visible like the size tag and the bottom hint bar."* The cost is that it
   can reach the camera picture when the frame moves up (issue #17).
+- **No presets on a drawn frame** (2026-12-29). The maintainer: *"don't show
+  the top preset hints when in free drag mode."* Read as a frame drawn with
+  Ctrl+Shift+Space, whose size was chosen by hand. They come back on switching
+  to a preset, following the mouse, or turning the preference on. A frame
+  pinned with Ctrl+Alt+F keeps them. The full list still has them.
 - **Ctrl+Alt+H is on the hint bar**, after the screenshot hint. A config file
   from before this feature gets it too, if its hints are the old defaults.
 - **L3, the hint bar stays** while the list shows. The panel moves outwards
