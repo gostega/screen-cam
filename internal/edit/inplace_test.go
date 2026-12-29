@@ -73,13 +73,15 @@ func TestOldKeysyms(t *testing.T) {
 }
 
 func TestKeyboard(t *testing.T) {
-	// Codes 8-12: a, 1, German ß (AltGr \), keypad 5, a Cyrillic key.
+	// Codes 8-13: a, 1, German ß (AltGr \), keypad 5, a Cyrillic key as the
+	// second layout, and as the first.
 	kb := keyboard{min: 8, per: 6, syms: []uint32{
 		'a', 'A', 'a', 'A', 0xe6, 0xc6,
 		'1', '!', '1', '!', 0, 0,
 		0xdf, '?', 0xdf, '?', '\\', 0,
 		0xff9d, 0xffb5, 0xff9d, 0xffb5, 0, 0,
 		'c', 'C', 0x1000441, 0x1000421, 0, 0, // с
+		0x6d3, 0x6f3, 'c', 'C', 0, 0,
 	}}
 	for _, tt := range []struct {
 		code  byte
@@ -93,6 +95,7 @@ func TestKeyboard(t *testing.T) {
 		{11, stateNum, '5', 0xffb5}, {11, 0, 0, 0xff9d},
 		{12, 1 << 13, 'с', 'c'}, // typed as с, and still the circle tool
 		{8, config.Shift | stateCaps, 'a', 'A'}, {9, config.Shift | stateCaps, '!', '!'}, {12, 1<<13 | stateCaps, 'С', 'c'},
+		{13, 0, 'с', 'c'}, {13, config.Ctrl, 'с', 'c'}, {13, 1 << 13, 'c', 'c'},
 		{200, 0, 0, 0},
 	} {
 		if k := kb.key(tt.code, tt.state); k.Rune != tt.r || k.Sym != tt.sym {
