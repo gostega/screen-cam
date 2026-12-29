@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -572,10 +573,16 @@ func TestAnnotateMovesToAWindow(t *testing.T) {
 func TestDialogs(t *testing.T) {
 	d := newDesk(t)
 	path := os.Getenv("PATH")
-	os.Setenv("PATH", path[strings.Index(path, ":")+1:])
-	if _, err := exec.LookPath("zenity"); err != nil {
+	bin := path[:strings.Index(path, ":")]
+	os.Setenv("PATH", path[len(bin)+1:])
+	zenity, err := exec.LookPath("zenity")
+	if err != nil {
 		t.Skip("needs zenity")
 	}
+	os.Setenv("PATH", path)
+	// The real one, but saying which process it is, so only that is stopped.
+	pid := filepath.Join(d.dir, "pid")
+	os.WriteFile(filepath.Join(bin, "zenity"), []byte("#!/bin/sh\necho $$ > '"+pid+"'\nexec "+zenity+" \"$@\"\n"), 0o755)
 	pic := filepath.Join(d.dir, "a <b> & 日本.png")
 	os.WriteFile(pic, nil, 0o644)
 	for name, ask := range map[string]func() (string, bool, error){
@@ -591,7 +598,12 @@ func TestDialogs(t *testing.T) {
 			t.Errorf("%s: closed by itself, %v", name, err)
 		case <-time.After(2 * time.Second):
 			d.look("dialog-" + name)
-			exec.Command("sh", "-c", "for p in /proc/[0-9]*; do [ \"$(cat $p/comm 2>/dev/null)\" = zenity ] && kill ${p#/proc/}; done").Run()
+			b, _ := os.ReadFile(pid)
+			n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			syscall.Kill(n, syscall.SIGTERM)
 			<-done
 		}
 	}

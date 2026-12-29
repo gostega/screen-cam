@@ -180,12 +180,24 @@ func autostartEnabled() bool {
 	return err == nil
 }
 
+// execArg is a path as a .desktop file's Exec line wants it: quoted if it has
+// anything but plain characters in it. The backslashes are doubled again
+// because the line is itself an escaped string.
+func execArg(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if !strings.ContainsAny(path, " \t\n\"'\\><~|&;$*?#()`") {
+		return path
+	}
+	q := strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", "$", `\\$`)
+	return `"` + q.Replace(path) + `"`
+}
+
 // DesktopEntry is the .desktop text for exe, used both for the menu entry
 // that `make install` writes and for the autostart entry.
 func DesktopEntry(exe string) string {
 	return "[Desktop Entry]\nType=Application\nName=Screen Cam\n" +
 		"Comment=Turn part of the screen into a webcam\n" +
-		"Exec=" + exe + "\nIcon=camera-web\nTerminal=false\nCategories=Utility;Video;\n" +
+		"Exec=" + execArg(exe) + "\nIcon=camera-web\nTerminal=false\nCategories=Utility;Video;\n" +
 		"X-GNOME-Autostart-enabled=true\n"
 }
 
@@ -196,7 +208,7 @@ func DesktopEntry(exe string) string {
 func EditDesktopEntry(exe string) string {
 	return "[Desktop Entry]\nType=Application\nName=Screen Cam\n" +
 		"Comment=Annotate an image\n" +
-		"Exec=" + exe + " edit %F\nIcon=camera-web\nTerminal=false\nNoDisplay=true\nStartupNotify=false\n" +
+		"Exec=" + execArg(exe) + " edit %F\nIcon=camera-web\nTerminal=false\nNoDisplay=true\nStartupNotify=false\n" +
 		"StartupWMClass=screen-cam\nCategories=Graphics;\nMimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;\n"
 }
 
