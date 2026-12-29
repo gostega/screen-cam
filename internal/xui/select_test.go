@@ -92,8 +92,10 @@ func TestSelect(t *testing.T) {
 		}, result{}},
 		{"a click without a drag", func() { move(100, 100); down(1); up(1) }, result{}},
 	}
+	u.SetOutline(true) // the presets go with it
 	for _, tc := range cases {
 		u.SetPinned(false)
+		u.SetPresets("Ctrl+Alt+", []string{"1: Phone screen"}, true)
 		u.Move(frame)
 		move(50, 50)
 		if err := u.Select(frame); err != nil {
@@ -112,8 +114,11 @@ func TestSelect(t *testing.T) {
 			t.Fatalf("%s: never finished", tc.name)
 		}
 		u.mu.Lock()
-		rect, pinned := u.rect, u.pinned
+		rect, pinned, presets := u.rect, u.pinned, u.presets.shown
 		u.mu.Unlock()
+		if presets == tc.want.ok {
+			t.Errorf("%s: presets shown=%v once the selection ended", tc.name, presets)
+		}
 		if want := tc.want.ok; pinned != want || (rect == frame) == want {
 			t.Errorf("%s: frame left at %+v pinned=%v", tc.name, rect, pinned)
 		}
@@ -131,7 +136,9 @@ func TestSelect(t *testing.T) {
 		c.Sync()
 	}
 
-	// Drawn over the whole screen, the outline and size are still on screen.
+	// Drawn over the whole screen, the outline and size are still on screen,
+	// even with "Show outline" off.
+	u.SetOutline(false)
 	if err := u.Select(frame); err != nil {
 		t.Fatal(err)
 	}

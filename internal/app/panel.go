@@ -114,15 +114,19 @@ func listRows(c config.Config, presets []config.Preset, active int, live, pinned
 }
 
 // updatePanel refreshes the presets above the frame and the list beside it.
+// It runs on several goroutines, and one that read the state first must not
+// show it last.
 func (a *App) updatePanel() {
 	if a.ui == nil {
 		return
 	}
+	a.panelMu.Lock()
+	defer a.panelMu.Unlock()
 	a.mu.Lock()
-	c, presets, active, live, pinned := a.conf, a.presets, a.active, a.live, a.pinned
+	c, presets, active, live, pinned, drawn := a.conf, a.presets, a.active, a.live, a.pinned, a.drawn
 	a.mu.Unlock()
 	held, items := presetItems(c, presets)
-	a.ui.SetPresets(held, items, c.ShowPresets)
+	a.ui.SetPresets(held, items, c.ShowPresets && !drawn)
 	var list []draw.Row
 	if c.ShowList {
 		list = listRows(c, presets, active, live, pinned)
@@ -173,6 +177,7 @@ func (a *App) setListShown(on bool) {
 func (a *App) setPresetsShown(on bool) {
 	a.mu.Lock()
 	a.conf.ShowPresets = on
+	a.drawn = a.drawn && !on // asked for just now, so show them on this frame too
 	c := a.conf
 	a.mu.Unlock()
 	a.saveConfig(c, "Could not save the presets setting")

@@ -42,7 +42,7 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 	a.mu.Lock()
 	shoot := ok && a.conf.ScreenshotOnSelect
 	if ok {
-		a.rect, a.w, a.h, a.pinned = r, r.W, r.H, true
+		a.rect, a.w, a.h, a.pinned, a.drawn = r, r.W, r.H, true, true
 		a.active = a.matchPreset()
 		a.waiting = !a.live && !shoot
 		a.helping = false // a new frame, which goes by itself again
