@@ -127,6 +127,7 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if b, err := os.ReadFile(path); err == nil {
 		addListHint(b, &c)
+		freeKeys(b, &c)
 	}
 	if b, err := os.ReadFile(path); err == nil && missingKeys(b, c) {
 		if err := writeJSON(path, c); err != nil {
@@ -146,6 +147,27 @@ func addListHint(file []byte, c *Config) {
 	}
 	if _, upgraded := have.Shortcuts["list"]; !upgraded && slices.Equal(c.Hints, []string{"pin", "screenshot"}) {
 		c.Hints = append(c.Hints, "list")
+	}
+}
+
+// freeKeys leaves a shortcut that an upgrade adds switched off if the user has
+// already given its key to something else.
+func freeKeys(file []byte, c *Config) {
+	var have struct{ Shortcuts map[string]json.RawMessage }
+	if json.Unmarshal(file, &have) != nil || c.Shortcuts.Annotate == "" {
+		return
+	}
+	if _, ok := have.Shortcuts["annotate"]; ok {
+		return
+	}
+	mine, err := ParseKey(c.Shortcuts.Annotate)
+	if err != nil {
+		return
+	}
+	for name, s := range c.Shortcuts.ByName() {
+		if k, err := ParseKey(s); name != "annotate" && err == nil && k.Mods == mine.Mods && k.Keysym == mine.Keysym {
+			c.Shortcuts.Annotate = ""
+		}
 	}
 }
 
