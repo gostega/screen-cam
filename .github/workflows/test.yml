@@ -1,5 +1,10 @@
 name: test
-on: [push, pull_request]
+# Once per change: a branch when it has a pull request, main when it lands there.
+# A bare `push:` beside `pull_request:` tests everything twice (Suite Conventions §3).
+on:
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   test:
     runs-on: ubuntu-latest
