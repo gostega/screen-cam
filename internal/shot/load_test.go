@@ -277,6 +277,12 @@ func TestWriteKeepsTheAccessList(t *testing.T) {
 	}
 	set("-m", "u:12345:r", shared)
 	set("-d", "-m", "u:23456:rw", dir)
+	gs, _ := os.Getgroups()
+	for _, g := range gs {
+		if g != os.Getegid() && os.Chown(shared, -1, g) == nil {
+			break // a group the new file won't start with
+		}
+	}
 	for _, p := range []string{plain, shared} {
 		before := acl(p)
 		if err := Write(p, []byte("new")); err != nil {

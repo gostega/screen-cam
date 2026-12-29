@@ -240,9 +240,6 @@ func Write(path string, data []byte) error {
 // group can't be kept, whoever is in the new one gets no more than everybody
 // else.
 func likeOld(f *os.File, path string, old os.FileInfo) error {
-	if err := copyACL(f, path); err != nil {
-		return fmt.Errorf("can't keep who may read it: %w", err)
-	}
 	mode := old.Mode().Perm()
 	was, ok1 := old.Sys().(*syscall.Stat_t)
 	now, err := f.Stat()
@@ -252,17 +249,25 @@ func likeOld(f *os.File, path string, old os.FileInfo) error {
 	is, ok2 := now.Sys().(*syscall.Stat_t)
 	if ok1 && ok2 && was.Gid != is.Gid && f.Chown(-1, int(was.Gid)) != nil {
 		mode = mode&^0o070 | mode&0o007<<3
+		path = "" // the access list says what the old group may do
+	}
+	// After the group, or the new one could read it meanwhile.
+	if err := copyACL(f, path); err != nil {
+		return fmt.Errorf("can't keep who may read it: %w", err)
 	}
 	return f.Chmod(mode)
 }
 
 // copyACL gives f the access list of the file at path, or none if that has
-// none. A new file can get one from its folder, naming people the old file
+// none or path is empty. A new file can get one from its folder, naming people the old file
 // didn't let in.
 func copyACL(f *os.File, path string) error {
 	const attr = "system.posix_acl_access"
 	acl := make([]byte, 64<<10) // the most Linux allows
-	n, err := unix.Getxattr(path, attr, acl)
+	n, err := 0, error(unix.ENODATA)
+	if path != "" {
+		n, err = unix.Getxattr(path, attr, acl)
+	}
 	if err == nil {
 		return unix.Fsetxattr(int(f.Fd()), attr, acl[:n], 0)
 	}
