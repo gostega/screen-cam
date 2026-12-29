@@ -46,6 +46,7 @@ while [ $# -gt 0 ]; do
     --no-start) START=0 ;;
     --yes) YES=1 ;;
     --uninstall) ACTION=uninstall ;;
+    --open-with) ACTION=open-with ;; # only that step, for `make install`
     -h|--help) sed -n '2,22p' "$0" 2>/dev/null || say "see $REPO_URL"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
@@ -81,10 +82,35 @@ stop_app() {
   while running && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
 }
 
+# open_with puts Screen Cam in the file manager's Open With menu for images, in
+# releases that can edit one. Where the desktop names no default viewer, the
+# newest entry can become it, so put back whatever opened each type before.
+open_with() {
+  "$BIN" --help | grep -q 'screen-cam edit' || return 0
+  viewers=
+  if command -v xdg-mime >/dev/null 2>&1; then
+    for t in png jpeg gif webp bmp; do
+      viewers="$viewers $t:$(xdg-mime query default "image/$t" 2>/dev/null || true)"
+    done
+  fi
+  "$BIN" desktop-entry edit > "$APPS/screen-cam-edit.desktop"
+  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$APPS" || true; fi
+  for v in $viewers; do
+    t=image/${v%%:*} was=${v#*:}
+    if [ -n "$was" ] && [ "$was" != screen-cam-edit.desktop ] &&
+      [ "$(xdg-mime query default "$t" 2>/dev/null)" = screen-cam-edit.desktop ]; then
+      mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
+      xdg-mime default "$was" "$t" || true
+    fi
+  done
+}
+if [ "$ACTION" = open-with ]; then open_with; exit 0; fi
+
 # ── uninstall ──────────────────────────────────────────────────────────────
 if [ "$ACTION" = uninstall ]; then
   stop_app
-  rm -f "$BIN" "$APPS/screen-cam.desktop" "$AUTOSTART/screen-cam.desktop"
+  rm -f "$BIN" "$APPS/screen-cam.desktop" "$APPS/screen-cam-edit.desktop" "$AUTOSTART/screen-cam.desktop"
+  if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$APPS" || true; fi
   say "Removed $BIN and its menu and login entries."
   say "Left in place: your settings (~/.config/screen-cam), your screenshots,"
   say "and the v4l2loopback camera module, if it was set up (remove it with"
@@ -122,6 +148,7 @@ mkdir -p "$PREFIX/bin" "$APPS" "$AUTOSTART"
 install -m 755 "$TMP/$ASSET" "$BIN.new" && mv -f "$BIN.new" "$BIN"
 "$BIN" desktop-entry > "$APPS/screen-cam.desktop"
 "$BIN" desktop-entry > "$AUTOSTART/screen-cam.desktop"
+open_with
 say "Installed $("$BIN" --version) to $BIN, with a menu entry and start at login."
 
 case ":$PATH:" in
