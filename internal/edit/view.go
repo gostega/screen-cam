@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	margin  = 16 // round the picture, so its edges and corners can be reached
-	thumbW  = 8  // a scrollbar's
-	minZoom = 0.05
+	margin  = 16   // round the picture, so its edges and corners can be reached
+	thumbW  = 8    // a scrollbar's
+	minZoom = 0.05 // by hand; fitting a very long picture can need less
 	maxZoom = 8.0
 )
 
@@ -37,7 +37,7 @@ func (v *view) size() image.Point {
 // settle brings zoom and off within bounds after anything has changed.
 func (v *view) settle() {
 	if v.fit {
-		v.zoom = max(minZoom, min(1, float64(v.area.Dx()-2*margin)/float64(v.pic.X), float64(v.area.Dy()-2*margin)/float64(v.pic.Y)))
+		v.zoom = max(0.001, min(1, float64(v.area.Dx()-2*margin)/float64(v.pic.X), float64(v.area.Dy()-2*margin)/float64(v.pic.Y)))
 	}
 	s := v.size()
 	clamp := func(off, size, room int) int { return max(0, min(off, size+2*margin-room)) }
@@ -73,7 +73,7 @@ func (v *view) toWindow(r image.Rectangle) image.Rectangle {
 // setZoom changes the size, keeping what is at p in the window where it is.
 func (v *view) setZoom(z float64, p image.Point) {
 	v.fit = false
-	z = max(minZoom, min(maxZoom, z))
+	z = max(min(minZoom, v.zoom), min(maxZoom, z))
 	if z == v.zoom {
 		return
 	}
@@ -100,7 +100,7 @@ func (v *view) step(up bool) float64 {
 			return zooms[i]
 		}
 	}
-	return minZoom
+	return min(minZoom, v.zoom)
 }
 
 // thumbs are the scrollbars, empty where everything fits.

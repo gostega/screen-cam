@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/gostega/screen-cam/internal/config"
 )
 
 func newView(pic, area image.Point) *view {
@@ -25,6 +27,22 @@ func TestViewFits(t *testing.T) {
 	}
 	if a, d := v.thumbs(); !a.Empty() || !d.Empty() {
 		t.Error("a picture that fits has scrollbars")
+	}
+}
+
+func TestViewFitsAVeryLongPicture(t *testing.T) {
+	v := newView(image.Pt(20000, 100), image.Pt(640, 400))
+	if v.size().X > 640-2*margin {
+		t.Errorf("it is %v on screen", v.size())
+	}
+	was := v.zoom
+	v.setZoom(v.step(false), image.Pt(320, 200))
+	if v.zoom != was {
+		t.Errorf("zooming out went from %v to %v", was, v.zoom)
+	}
+	v.setZoom(v.step(true), image.Pt(320, 200))
+	if v.zoom != minZoom {
+		t.Errorf("zooming in went to %v", v.zoom)
 	}
 }
 
@@ -156,5 +174,32 @@ func TestSaveOverHasNoKey(t *testing.T) {
 		if it.cmd == SaveOver && it.keys != "" {
 			t.Error("the menu shows a key for saving over the original")
 		}
+	}
+}
+
+func TestF10ClosesAnOpenMenu(t *testing.T) {
+	w := &Window{ed: newTest(), menu: -1, on: -1}
+	w.key(Key{Sym: symF10})
+	if w.menu != 0 {
+		t.Fatalf("F10 opened menu %d", w.menu)
+	}
+	w.key(Key{Sym: symRight})
+	w.key(Key{Sym: symF10})
+	if w.menu != -1 {
+		t.Errorf("F10 left menu %d open", w.menu)
+	}
+}
+
+// Ctrl+V and the like do nothing in place, so they mustn't end the typing.
+func TestWindowKeysLeaveTypingAlone(t *testing.T) {
+	e := newTest()
+	e.Do(ToolText)
+	e.Press(image.Pt(50, 50))
+	e.Release(image.Pt(50, 50), false)
+	e.Key(Key{Sym: 'a', Rune: 'a'})
+	e.Key(Key{Sym: 'v', Mods: config.Ctrl})
+	e.Key(Key{Sym: 'b', Rune: 'b'})
+	if e.typing == nil || string(e.typing.text) != "ab" {
+		t.Errorf("typing is %+v, with the tool %v", e.typing, e.Tool)
 	}
 }

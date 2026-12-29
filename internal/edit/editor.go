@@ -142,7 +142,7 @@ func (e *Editor) Unsaved() bool {
 
 // Do runs a command from a button or a key.
 func (e *Editor) Do(c Command) {
-	if c == None {
+	if c == None || c >= Open && e.Extra == nil { // the rest are for a window
 		return
 	}
 	warned := e.warned
@@ -153,7 +153,6 @@ func (e *Editor) Do(c Command) {
 		return
 	}
 	switch c {
-	case Open, OpenClipboard, SaveAs, SaveOver, ZoomIn, ZoomOut, ZoomActual, ZoomFit:
 	case ToWindow:
 		if e.toWindow != nil {
 			e.msg, e.Closed = e.toWindow()

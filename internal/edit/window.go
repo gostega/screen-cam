@@ -469,6 +469,10 @@ const (
 )
 
 func (w *Window) key(k Key) {
+	if w.menu >= 0 && k.Sym == symF10 {
+		w.menu = -1
+		return
+	}
 	if k.Mods == config.Alt || k.Mods == 0 && k.Sym == symF10 {
 		for i, m := range menus {
 			if k.Sym == symF10 && i == 0 || k.Sym|0x20 == uint32(m.name[0]|0x20) {
@@ -484,7 +488,7 @@ func (w *Window) key(k Key) {
 	}
 	n := len(menus)
 	switch k.Sym {
-	case symEscape, symF10:
+	case symEscape:
 		w.menu = -1
 	case symLeft, symRight:
 		w.menu = (w.menu + 1) % n
