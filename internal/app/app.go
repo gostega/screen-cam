@@ -52,6 +52,7 @@ type App struct {
 	panelMu sync.Mutex // one updatePanel at a time; taken before mu
 
 	shotMu sync.Mutex // one screenshot at a time
+	askMu  sync.Mutex // held from taking a screenshot until a dialog has asked where to save it
 	shotX  *capture.X // the screenshot's own X connection, made on first use
 	clip   *clipboard.Owner
 

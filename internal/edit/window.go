@@ -151,7 +151,7 @@ func (w *Window) describe() {
 }
 
 // Say shows msg at the bottom of the window. Only before Run.
-func (w *Window) Say(msg string) { w.ed.msg = msg; w.redraw() }
+func (w *Window) Say(msg string) { w.ed.Say(msg); w.redraw() }
 
 // Run handles input until the window closes.
 func (w *Window) Run() {

@@ -126,6 +126,10 @@ func (e *Editor) note() string {
 	return e.msg
 }
 
+// Say puts msg in Status until the next thing the user does. Only before the
+// editor runs.
+func (e *Editor) Say(msg string) { e.msg = msg }
+
 // Status is the line of text by the picture.
 func (e *Editor) Status() string {
 	if s := e.note(); s != "" {

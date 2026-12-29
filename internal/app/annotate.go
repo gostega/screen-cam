@@ -32,23 +32,30 @@ func (a *App) annotate() {
 	}
 	a.annotating = true
 	a.mu.Unlock()
-	go a.editInPlace(r)
+	go a.edit(r, nil)
 }
 
-// editInPlace opens the editor over r and returns once it has closed. The
-// caller has set a.annotating, which stops the frame moving and has the camera
-// hold its last picture.
-func (a *App) editInPlace(r viewport.Rect) {
+// taken is a screenshot on its way to the editor.
+type taken struct {
+	img  *image.RGBA
+	note string // what has been done with it
+}
+
+// edit opens the editor on r, or on the screenshot s just taken there. In
+// place, it returns once the editor has closed. The caller has set
+// a.annotating, which stops the frame moving and has the camera hold its last
+// picture.
+func (a *App) edit(r viewport.Rect, s *taken) {
 	debugf("annotate start rect=%d,%d,%dx%d", r.X, r.Y, r.W, r.H)
 	if a.cfg().AnnotateInWindow {
-		err := a.editInWindow(r)
+		err := a.editInWindow(r, s)
 		if err != nil {
 			notify("Could not annotate", err.Error())
 		}
 		a.endAnnotating(false, err == nil)
 		return
 	}
-	copied, moved, err := a.runEditor(r)
+	copied, moved, err := a.runEditor(r, s)
 	if err != nil {
 		notify("Could not annotate", err.Error())
 	}
@@ -82,12 +89,18 @@ func (a *App) endAnnotating(copied, moved bool) {
 	a.refresh()
 }
 
-func (a *App) runEditor(r viewport.Rect) (copied, moved bool, err error) {
-	img, err := a.grabForEditor(r)
-	if err != nil {
+func (a *App) runEditor(r viewport.Rect, s *taken) (copied, moved bool, err error) {
+	var img *image.RGBA
+	if s != nil {
+		img = s.img
+	} else if img, err = a.grabForEditor(r); err != nil {
 		return false, false, err
 	}
+	var win *edit.InPlace
 	ed := edit.NewEditor(img)
+	if s != nil {
+		ed.Say(s.note)
+	}
 	ed.Copy = func(p *image.RGBA) (string, bool) {
 		a.shotMu.Lock()
 		defer a.shotMu.Unlock()
@@ -99,15 +112,21 @@ func (a *App) runEditor(r viewport.Rect) (copied, moved bool, err error) {
 		return "Copied to clipboard", true
 	}
 	ed.Save = func(p *image.RGBA) (string, bool) {
-		dir := shot.Dir(a.cfg().ScreenshotDir)
-		png, err := shot.Encode(p)
-		path := ""
-		if err == nil {
-			path, err = shot.Save(png, dir, time.Now())
+		c := a.cfg()
+		var path string
+		var err error
+		save := func() { path, err = savePicture(c, p) }
+		if c.AsksWhere() {
+			win.Aside(save)
+		} else {
+			save()
 		}
 		if err != nil {
 			debugf("annotate save failed: %v", err)
 			return "Not saved: " + err.Error(), false
+		}
+		if path == "" {
+			return "Not saved", false
 		}
 		debugf("annotate saved path=%s", path)
 		return "Saved to " + tildePath(path), true
@@ -127,25 +146,30 @@ func (a *App) runEditor(r viewport.Rect) (copied, moved bool, err error) {
 	a.grabMu.Unlock()
 	a.ui.SetAnnotating(true)
 	a.ui.Move(r)
-	win, err := edit.OpenInPlace(ed, image.Pt(r.X, r.Y))
+	win, err = edit.OpenInPlace(ed, image.Pt(r.X, r.Y))
 	if err != nil {
 		return false, false, err
 	}
-	// The original is copied straight away (A6). It takes shotMu before the
-	// editor handles any input, so it can't land on top of a later Ctrl+C.
-	a.shotMu.Lock()
-	go func() {
-		defer a.shotMu.Unlock()
-		if err := a.copyPicture(img); err != nil {
-			notify("Screenshot not copied", err.Error())
-		}
-	}()
+	if s == nil {
+		// The original is copied straight away (A6). It takes shotMu before the
+		// editor handles any input, so it can't land on top of a later Ctrl+C.
+		a.shotMu.Lock()
+		go func() {
+			defer a.shotMu.Unlock()
+			if err := a.copyPicture(img); err != nil {
+				notify("Screenshot not copied", err.Error())
+			}
+		}()
+	}
 	copied = win.Run()
 	return copied, moved, nil
 }
 
-// editInWindow copies r as it is and opens it in an editor window.
-func (a *App) editInWindow(r viewport.Rect) error {
+// editInWindow opens s in an editor window, or copies r as it is and opens that.
+func (a *App) editInWindow(r viewport.Rect, s *taken) error {
+	if s != nil {
+		return a.openEditor(&handoff{Name: shot.Name(time.Now()), Note: s.note, image: s.img})
+	}
 	img, err := a.grabForEditor(r)
 	if err != nil {
 		return err
@@ -160,8 +184,16 @@ func (a *App) editInWindow(r viewport.Rect) error {
 }
 
 func (a *App) setAnnotateInWindow(on bool) {
+	a.setAnnotation(func(c *config.Config) { c.AnnotateInWindow = on })
+}
+
+func (a *App) setAnnotateShots(on bool) {
+	a.setAnnotation(func(c *config.Config) { c.AnnotateShots = on })
+}
+
+func (a *App) setAnnotation(set func(*config.Config)) {
 	a.mu.Lock()
-	a.conf.AnnotateInWindow = on
+	set(&a.conf)
 	c := a.conf
 	a.mu.Unlock()
 	if err := config.SaveConfig(a.configPath, c); err != nil {

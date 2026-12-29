@@ -37,7 +37,7 @@ compositor() { # name, command
     sleep 5
     # Without a compositor the check passes whatever the app does.
     kill -0 \$C || { cat /tmp/log; exit 1; }
-    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run \"TestPanelNeverReachesTheCamera|TestAnnotate|TestEditor|TestDialogs\" && kill -0 \$C
+    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run \"TestPanelNeverReachesTheCamera|TestAnnotate|TestEditor|TestDialogs|TestSaving|TestWindowAsks\" && kill -0 \$C
   '" >"$OUT/$1.log" 2>&1
 }
 compositor picom "picom --backend xrender --config /dev/null" & PICOM=$!

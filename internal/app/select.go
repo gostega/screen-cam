@@ -40,12 +40,14 @@ func (a *App) startSelecting() {
 }
 
 // onSelected pins the frame to the area drawn, then takes the screenshot,
-// opens the editor if that is what the area was for, or leaves the frame up for the screenshot shortcut. It doesn't start the
-// camera: drawing an area to copy must not put it on a call. Cancelled,
-// everything stays as it was.
+// opens the editor if that is what the area was for or every screenshot is
+// annotated, or leaves the frame up for the screenshot shortcut. It doesn't
+// start the camera: drawing an area to copy must not put it on a call.
+// Cancelled, everything stays as it was.
 func (a *App) onSelected(r viewport.Rect, ok bool) {
 	a.mu.Lock()
-	annotate := ok && a.annotateNext
+	// The editor copies the area too.
+	annotate := ok && (a.annotateNext || a.conf.ScreenshotOnSelect && a.conf.AnnotateShots)
 	shoot := ok && a.conf.ScreenshotOnSelect && !annotate
 	a.annotateNext = false
 	if ok {
@@ -70,10 +72,10 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 		if shoot {
 			a.shotMu.Lock()
 			defer a.shotMu.Unlock()
-			a.takeScreenshot(false)
+			a.takeScreenshot(copyOnly)
 		}
 		if annotate {
-			a.editInPlace(r)
+			a.edit(r, nil)
 		}
 	}()
 }

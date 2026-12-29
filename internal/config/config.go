@@ -56,10 +56,20 @@ type Config struct {
 	ScreenshotDir string `json:"screenshot_dir"`
 	// ScreenshotOnSelect copies an area to the clipboard as soon as it has
 	// been drawn; off, the frame waits there for the screenshot shortcut.
-	ScreenshotOnSelect bool      `json:"screenshot_on_select"`
-	AnnotateInWindow   bool      `json:"annotate_in_window"`
-	Shortcuts          Shortcuts `json:"shortcuts"`
+	ScreenshotOnSelect bool `json:"screenshot_on_select"`
+	// AskWhere shows a save dialog for each picture instead of using
+	// ScreenshotDir. See AsksWhere.
+	AskWhere bool `json:"ask_where_to_save"`
+	// AnnotateShots opens the editor after each screenshot; AnnotateInWindow
+	// is which editor.
+	AnnotateShots    bool      `json:"annotate_screenshots"`
+	AnnotateInWindow bool      `json:"annotate_in_window"`
+	Shortcuts        Shortcuts `json:"shortcuts"`
 }
+
+// AsksWhere is whether to ask where to save a new picture: the user wants
+// that, or there is no folder to use.
+func (c Config) AsksWhere() bool { return c.AskWhere || c.ScreenshotDir == "" }
 
 // Default is what a first run writes.
 func Default() Config {

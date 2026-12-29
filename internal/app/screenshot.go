@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"sort"
 	"strings"
@@ -24,39 +25,119 @@ func (a *App) screenshot() {
 	}
 	go func() {
 		a.shotMu.Lock()
-		defer a.shotMu.Unlock()
 		// An editor can have opened since. It takes shotMu after it says so
 		// and before it shows, so one that hasn't yet can't until this is done.
-		if !a.busy() {
-			a.takeScreenshot(true)
+		if a.busy() {
+			a.shotMu.Unlock()
+			return
 		}
+		c := a.cfg()
+		if c.AsksWhere() {
+			// One dialog at a time, or holding the key down opens a pile of
+			// them. The clipboard keeps the one being saved.
+			if !a.askMu.TryLock() {
+				a.shotMu.Unlock()
+				a.showTag("Save the last screenshot first")
+				return
+			}
+			defer a.askMu.Unlock()
+		}
+		a.mu.Lock()
+		annotate := c.AnnotateShots && !a.selecting && !a.dragging && !a.annotating
+		if annotate {
+			a.annotating = true // the frame stays where this is taken
+			a.waiting = false
+		}
+		a.mu.Unlock()
+		how := toFolder
+		if c.AsksWhere() {
+			how = copyOnly
+		}
+		if !annotate {
+			_, img, ok := a.takeScreenshot(how)
+			a.shotMu.Unlock()
+			if ok && c.AsksWhere() {
+				path, err := savePicture(c, img)
+				debugf("screenshot path=%s save=%v", path, err)
+				if err != nil {
+					notify("Screenshot not saved", err.Error())
+				}
+			}
+			return
+		}
+
+		r, img, note, err := a.shootForEditor(how)
+		a.shotMu.Unlock()
+		if err != nil {
+			a.shotFailed("Screenshot failed", err)
+			a.endAnnotating(false, false)
+			return
+		}
+		if c.AsksWhere() {
+			switch path, err := savePicture(c, img); {
+			case err != nil:
+				notify("Screenshot not saved", err.Error())
+			case path != "":
+				note += " and saved"
+			}
+		}
+		a.edit(r, &taken{img: img, note: note})
 	}()
 }
 
-// takeScreenshot copies the frame area to the clipboard and, with toFile,
-// saves it as well.
-func (a *App) takeScreenshot(toFile bool) {
+// What takeScreenshot does with the picture.
+type shotTo int
+
+const (
+	copyOnly shotTo = iota
+	toFolder        // copy, and save in the screenshot folder
+)
+
+// shootForEditor is takeScreenshot without the flash and the tag: the editor
+// opening says it was taken, and note, shown in it, what was done with it.
+func (a *App) shootForEditor(to shotTo) (r viewport.Rect, img *image.RGBA, note string, err error) {
+	r, _, img, png, err := a.grabFrame()
+	if err != nil {
+		return r, nil, "", err
+	}
+	note = "Original copied"
+	if err := a.toClipboard(png); err != nil {
+		note = "Original not copied"
+		notify("Screenshot not copied", err.Error())
+	}
+	if to == toFolder {
+		path, err := shot.Save(png, shot.Dir(a.cfg().ScreenshotDir), time.Now())
+		debugf("screenshot path=%s save=%v", path, err)
+		if err != nil {
+			notify("Screenshot not saved", err.Error())
+		} else {
+			note += " and saved"
+		}
+	}
+	return r, img, note, nil
+}
+
+// grabFrame captures the frame area, before any feedback is drawn over it.
+// Called with a.shotMu held.
+func (a *App) grabFrame() (r viewport.Rect, live bool, img *image.RGBA, png []byte, err error) {
 	x, err := a.shotConn()
 	if err != nil {
-		a.shotFailed("Screenshot failed", err)
 		return
 	}
 
 	// The frame as it stands: live, where the camera last drew it; off, where
 	// it would be — the pinned spot, or around the pointer (S5).
 	a.mu.Lock()
-	live := a.live
-	var r viewport.Rect
+	live = a.live
 	if (live || a.pinned || a.helping) && a.rect.W > 0 {
 		r = a.rect
 	}
 	w, h := a.w, a.h
-	dir := shot.Dir(a.conf.ScreenshotDir)
 	a.mu.Unlock()
 	if r.W == 0 {
-		px, py, err := x.Pointer()
-		if err != nil {
-			a.shotFailed("Screenshot failed", err)
+		px, py, e := x.Pointer()
+		if e != nil {
+			err = e
 			return
 		}
 		r = viewport.CenteredOn(px, py, w, h, a.screenW, a.screenH)
@@ -70,22 +151,29 @@ func (a *App) takeScreenshot(toFile bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	// Capture before any feedback is drawn, so the flash can't be in it.
 	bgra, err := x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
 	if err != nil {
-		a.shotFailed("Screenshot failed", err)
 		return
 	}
-	png, err := shot.PNG(bgra, r.W, r.H)
+	if img, err = shot.Image(bgra, r.W, r.H); err == nil {
+		png, err = shot.Encode(img)
+	}
+	return
+}
+
+// takeScreenshot copies the frame area to the clipboard, saves it too if to
+// says so, and shows that it did. ok is false if there is no picture.
+func (a *App) takeScreenshot(to shotTo) (r viewport.Rect, img *image.RGBA, ok bool) {
+	r, live, img, png, err := a.grabFrame()
 	if err != nil {
 		a.shotFailed("Screenshot failed", err)
-		return
+		return r, nil, false
 	}
 
 	clipErr := a.toClipboard(png)
 	path, saveErr := "-", error(nil)
-	if toFile {
-		path, saveErr = shot.Save(png, dir, time.Now())
+	if to == toFolder {
+		path, saveErr = shot.Save(png, shot.Dir(a.cfg().ScreenshotDir), time.Now())
 	}
 	debugf("screenshot rect=%d,%d,%dx%d path=%s clipboard=%v save=%v", r.X, r.Y, r.W, r.H, path, clipErr, saveErr)
 
@@ -103,7 +191,7 @@ func (a *App) takeScreenshot(toFile bool) {
 		if !a.ui.TagFits(r) { // too tall for the tag, and the flash, to show
 			notify("Screenshot copied to clipboard", fmt.Sprintf("%d×%d", r.W, r.H))
 		}
-	case !toFile:
+	case to == copyOnly:
 		a.shotFailed("Screenshot not copied", clipErr)
 	case saveErr == nil:
 		a.showTag("Screenshot saved; clipboard unavailable")
@@ -114,6 +202,7 @@ func (a *App) takeScreenshot(toFile bool) {
 	default:
 		a.shotFailed("Screenshot failed", fmt.Errorf("%v; %v", clipErr, saveErr))
 	}
+	return r, img, true
 }
 
 // shotConn is the screenshots' X connection. Called with a.shotMu held.
@@ -181,6 +270,17 @@ func (a *App) chooseShotsDir() {
 		notify("Screenshot folder changed", "Screenshots now go to "+tildePath(dir))
 		a.refresh()
 	}()
+}
+
+func (a *App) setAskWhere(on bool) {
+	a.mu.Lock()
+	a.conf.AskWhere = on
+	c := a.conf
+	a.mu.Unlock()
+	if err := config.SaveConfig(a.configPath, c); err != nil {
+		notify("Could not save the screenshot setting", err.Error())
+	}
+	a.refresh()
 }
 
 func (a *App) setHintsShown(on bool) {
