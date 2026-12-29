@@ -215,6 +215,10 @@ func (e *Editor) Move(p image.Point, shift bool) {
 		return
 	}
 	if d.index >= 0 {
+		// Held inside the picture, the place it was picked up by stays there,
+		// so it can always be picked up again.
+		b := e.Doc.Bounds()
+		p = image.Pt(max(0, min(p.X, b.Max.X-1)), max(0, min(p.Y, b.Max.Y-1)))
 		if p != d.from {
 			d.mark, d.from, d.moved = d.mark.Moved(p.Sub(d.from)), p, true
 		}
@@ -240,10 +244,7 @@ func (e *Editor) endDrag() {
 	switch {
 	case d == nil || !d.moved:
 	case d.index >= 0:
-		// Never let a mark go where it can't be picked up again.
-		if d.mark.Paints().Overlaps(e.Doc.Bounds().Inset(8)) || e.Doc.Bounds().Dx() < 24 || e.Doc.Bounds().Dy() < 24 {
-			e.Doc.Replace(d.index, d.mark)
-		}
+		e.Doc.Replace(d.index, d.mark)
 	default:
 		e.selected = e.Doc.Add(d.mark)
 	}

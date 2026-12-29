@@ -1,6 +1,13 @@
 package edit
 
-import "github.com/gostega/screen-cam/internal/config"
+import (
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
+
+	"github.com/gostega/screen-cam/internal/config"
+)
 
 // X keysyms with no character of their own.
 const (
@@ -100,6 +107,37 @@ func keysymRune(sym uint32) rune {
 	case sym == 0x20ac:
 		return '€'
 	}
+	return oldKeysym(sym)
+}
+
+// oldKeysym is the character of a keysym from before X used Unicode. Many
+// layouts still use them: Polish and Czech, Russian and Ukrainian, Greek.
+// Each set follows an old character set, byte for byte.
+func oldKeysym(sym uint32) rune {
+	sets := map[uint32]*charmap.Charmap{1: charmap.ISO8859_2, 2: charmap.ISO8859_3, 3: charmap.ISO8859_4,
+		6: charmap.KOI8U, 7: charmap.ISO8859_7, 0x13: charmap.ISO8859_15}
+	b := byte(sym)
+	set := sets[sym>>8]
+	switch {
+	case set == nil || b < 0xa1:
+		return 0
+	case sym>>8 == 6 && b < 0xc0:
+		// KOI8-U has line drawing here, except for Ukrainian and ё.
+		return map[byte]rune{0xa1: 'ђ', 0xa2: 'ѓ', 0xa3: 'ё', 0xa4: 'є', 0xa5: 'ѕ', 0xa6: 'і', 0xa7: 'ї', 0xa8: 'ј',
+			0xa9: 'љ', 0xaa: 'њ', 0xab: 'ћ', 0xac: 'ќ', 0xad: 'ґ', 0xae: 'ў', 0xaf: 'џ', 0xb0: '№',
+			0xb1: 'Ђ', 0xb2: 'Ѓ', 0xb3: 'Ё', 0xb4: 'Є', 0xb5: 'Ѕ', 0xb6: 'І', 0xb7: 'Ї', 0xb8: 'Ј',
+			0xb9: 'Љ', 0xba: 'Њ', 0xbb: 'Ћ', 0xbc: 'Ќ', 0xbd: 'Ґ', 0xbe: 'Ў', 0xbf: 'Џ'}[b]
+	case sym>>8 == 7 && b < 0xc1:
+		return map[byte]rune{0xa1: 'Ά', 0xa2: 'Έ', 0xa3: 'Ή', 0xa4: 'Ί', 0xa5: 'Ϊ', 0xa7: 'Ό', 0xa8: 'Ύ', 0xa9: 'Ϋ', 0xab: 'Ώ',
+			0xae: '΅', 0xaf: '―', 0xb1: 'ά', 0xb2: 'έ', 0xb3: 'ή', 0xb4: 'ί', 0xb5: 'ϊ', 0xb6: 'ΐ', 0xb7: 'ό', 0xb8: 'ύ', 0xb9: 'ϋ', 0xba: 'ΰ', 0xbb: 'ώ'}[b]
+	case sym == 0x7f2:
+		return 'σ' // these two are the other way round
+	case sym == 0x7f3:
+		return 'ς'
+	}
+	if r := set.DecodeByte(b); r != utf8.RuneError {
+		return r
+	}
 	return 0
 }
 
@@ -145,8 +183,12 @@ func (kb keyboard) key(code byte, state uint16) Key {
 		sym = at(col)
 	}
 	r := keysymRune(sym)
-	if state&stateCaps != 0 && shift == 0 && (r >= 'a' && r <= 'z' || r >= 0xe0 && r <= 0xfe && r != 0xf7) {
-		r -= 'a' - 'A'
+	if state&stateCaps != 0 { // with Shift it gives small letters
+		if up := unicode.ToUpper(r); up != r {
+			r = up
+		} else {
+			r = unicode.ToLower(r)
+		}
 	}
 	if first := at(0); (r == 0 || r > 0x7e) && first >= 'a' && first <= 'z' {
 		sym = first

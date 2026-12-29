@@ -190,10 +190,11 @@ func (p *InPlace) placeStatus() {
 	w, _ := appdraw.TextSize(p.ed.Status(), 1)
 	size := image.Pt(w+8, statusH)
 	at := image.Pt(p.frame.Min.X-outline, p.frame.Min.Y-outline-statusH)
-	if at.Y < p.screen.Min.Y {
-		at = image.Pt(p.barAt.Min.X, p.barAt.Max.Y+between)
-		if p.ed.Grip || at.Y+statusH > p.screen.Max.Y {
-			at.Y = p.barAt.Min.Y - between - statusH
+	if p.ed.Grip || at.Y < p.screen.Min.Y { // a bar with a grip can be anywhere
+		below, above := p.barAt.Max.Y+between, p.barAt.Min.Y-between-statusH
+		at = image.Pt(p.barAt.Min.X, below)
+		if p.ed.Grip && above >= p.screen.Min.Y || below+statusH > p.screen.Max.Y {
+			at.Y = above
 		}
 	}
 	p.statusAt = keepIn(image.Rectangle{Min: at, Max: at.Add(size)}, p.screen)

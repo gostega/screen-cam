@@ -290,3 +290,38 @@ func TestBarSample(t *testing.T) {
 	}
 	png.Encode(f, big)
 }
+
+// However far it is dragged, a mark can be picked up again: a diagonal arrow
+// whose box is still over the picture may have none of itself there.
+func TestMovedMarksCanBePickedUp(t *testing.T) {
+	rng := rand.New(rand.NewPCG(5, 6))
+	for _, tool := range "abctnph" {
+		for range 200 {
+			e := newTest()
+			typeIn(e, string(tool))
+			from, to := pt(50, 250), pt(350, 50)
+			if tool == 't' {
+				e.Press(from)
+				typeIn(e, "Words")
+				e.Key(Key{Sym: symReturn})
+			} else {
+				stroke(e, from, to)
+			}
+			typeIn(e, "v")
+			grab := from
+			if tool == 'c' {
+				grab = pt(200, 50)
+			}
+			e.Press(grab)
+			if e.selected < 0 {
+				t.Fatalf("%c: nothing at %v", tool, grab)
+			}
+			p := pt(rng.IntN(1600)-600, rng.IntN(1200)-450)
+			e.Move(p, false)
+			e.Release(p, false)
+			if held := pt(max(0, min(p.X, 399)), max(0, min(p.Y, 299))); e.Doc.At(held) != 0 {
+				t.Fatalf("%c dragged to %v can't be picked up again: %+v", tool, p, e.Doc.Marks()[0])
+			}
+		}
+	}
+}
