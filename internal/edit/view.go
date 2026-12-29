@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -37,7 +38,7 @@ func (v *view) size() image.Point {
 // settle brings zoom and off within bounds after anything has changed.
 func (v *view) settle() {
 	if v.fit {
-		v.zoom = max(0.001, min(1, float64(v.area.Dx()-2*margin)/float64(v.pic.X), float64(v.area.Dy()-2*margin)/float64(v.pic.Y)))
+		v.zoom = max(1e-6, min(1, float64(v.area.Dx()-2*margin)/float64(v.pic.X), float64(v.area.Dy()-2*margin)/float64(v.pic.Y)))
 	}
 	s := v.size()
 	clamp := func(off, size, room int) int { return max(0, min(off, size+2*margin-room)) }
@@ -194,4 +195,13 @@ func (v *view) scale(dst, pic *image.RGBA, in image.Rectangle, o image.Point) {
 			out[i*4], out[i*4+1], out[i*4+2], out[i*4+3] = uint8(r/n), uint8(g/n), uint8(b/n), 0xff
 		}
 	}
+}
+
+// percent is a zoom for the user to read. A very long picture that fits can be
+// well under 1%.
+func percent(zoom float64) string {
+	if zoom < 0.01 {
+		return fmt.Sprintf("%.2g%%", zoom*100)
+	}
+	return fmt.Sprintf("%.0f%%", zoom*100)
 }

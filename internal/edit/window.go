@@ -532,7 +532,7 @@ func (w *Window) redraw() {
 	w.setCursor()
 	size := w.buf.Bounds().Size()
 	now := shown{size: size, zoom: w.v.zoom, off: w.v.off, menu: w.menu, on: w.on, bar: w.ed.barState(), note: w.ed.note(),
-		zoomLabel: fmt.Sprintf("%d×%d  |  %.0f%%", w.v.pic.X, w.v.pic.Y, w.v.zoom*100)}
+		zoomLabel: fmt.Sprintf("%d×%d  |  %s", w.v.pic.X, w.v.pic.Y, percent(w.v.zoom))}
 	pic := w.ed.Refresh()
 	was := w.drawn
 	w.drawn = now

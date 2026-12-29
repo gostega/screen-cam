@@ -35,6 +35,14 @@ func TestViewFitsAVeryLongPicture(t *testing.T) {
 	if v.size().X > 640-2*margin {
 		t.Errorf("it is %v on screen", v.size())
 	}
+	if long := newView(image.Pt(1000000, 1), image.Pt(640, 400)); long.size().X > 640-2*margin {
+		t.Errorf("a longer one is %v on screen", long.size())
+	}
+	for z, want := range map[float64]string{0.00304: "0.3%", 0.0317: "3%", 1: "100%", 8: "800%"} {
+		if got := percent(z); got != want {
+			t.Errorf("%v shows as %s, want %s", z, got, want)
+		}
+	}
 	was := v.zoom
 	v.setZoom(v.step(false), image.Pt(320, 200))
 	if v.zoom != was {
