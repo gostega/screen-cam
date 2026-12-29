@@ -214,9 +214,7 @@ func TestAnnotate(t *testing.T) {
 	}
 	key('b')
 	drag(800, 450, 1000, 600)
-	if p := pixel(900, 450); p != red {
-		t.Errorf("the box isn't on screen: %v", p)
-	}
+	wait("the box on screen", func() bool { return pixel(900, 450) == red })
 	key('n')
 	fake(xproto.MotionNotify, 0, 1200, 500)
 	fake(xproto.ButtonPress, 1, 0, 0)
@@ -241,9 +239,7 @@ func TestAnnotate(t *testing.T) {
 	if p := rgb(img, 500, 90); p.R > 0x40 && p != (color.RGBA{0xff, 0xff, 0xff, 0xff}) {
 		t.Errorf("the number isn't in the copied picture: %v", p)
 	}
-	if p := pixel(900, 450); p != plain {
-		t.Errorf("the box is still on screen: %v", p)
-	}
+	wait("the box to go from the screen", func() bool { return pixel(900, 450) == plain })
 	if f := focus(); f != before {
 		t.Errorf("the keyboard went to window %#x, not back to %#x", f, before)
 	}
@@ -257,6 +253,28 @@ func TestAnnotate(t *testing.T) {
 	if seen > 0 || dark > 0 || n < 60 {
 		t.Errorf("of %d camera pictures, %d have a mark in them and %d the toolbar", n, seen, dark)
 	}
+	key(0xff1b)
+	wait("Esc to close", func() bool { return !a.busy() })
+
+	// ---- closing: a slow compositor may still show the editor ----
+	for range 6 {
+		key(ctrl, alt, 'e')
+		wait("the editor", func() bool { return a.busy() && pixel(705, 400+480+6+10) == color.RGBA{0x22, 0x2a, 0x2e, 0xff} })
+		key('b')
+		drag(800, 450, 1000, 600)
+		wait("the box on screen", func() bool { return pixel(900, 450) == red })
+		key(0xff1b)
+		time.Sleep(50 * time.Millisecond)
+		key(0xff1b)
+		wait("Esc to close", func() bool { return !a.busy() })
+		time.Sleep(150 * time.Millisecond)
+	}
+	if n := w.coloured.Load(); n > 0 {
+		t.Errorf("closing the editor, %d camera pictures still had it", n)
+	}
+	key(ctrl, alt, 'e')
+	wait("the editor again", a.busy)
+	time.Sleep(200 * time.Millisecond)
 	key(ctrl, alt, 'c')
 	wait("the camera to stop", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return !a.live })
 	// Not compared exactly: a desktop may shade it.

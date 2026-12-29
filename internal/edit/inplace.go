@@ -3,6 +3,7 @@ package edit
 import (
 	"fmt"
 	"image"
+	"image/draw"
 	"time"
 
 	"github.com/jezek/xgb"
@@ -23,6 +24,10 @@ const (
 // something else gets it. A menu that has just closed returns it to the window
 // that had it before.
 const holdFocus = 700 * time.Millisecond
+
+// goneLimit is the longest to wait, after closing, for the editor to leave the
+// screen. Something that looks the same may have been there all along.
+const goneLimit = 2 * time.Second
 
 // InPlace shows an editor on the screen exactly where its picture came from,
 // with the toolbar beside it. It has its own X connection and event loop.
@@ -239,6 +244,84 @@ func (p *InPlace) leave() {
 		xproto.DestroyWindow(p.c, w)
 	}
 	p.c.Sync()
+	p.waitGone()
+}
+
+// waitGone returns once the editor is no longer on the screen inside the frame.
+// Destroying its windows isn't enough: a compositor goes on showing them until
+// it next draws, which can take a third of a second, and the camera would see
+// them.
+func (p *InPlace) waitGone() {
+	l := p.leftovers()
+	if l.n == 0 {
+		return
+	}
+	at := l.in.Add(p.frame.Min)
+	for end := time.Now().Add(goneLimit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		img, err := xproto.GetImage(p.c, xproto.ImageFormatZPixmap, xproto.Drawable(p.root),
+			int16(at.Min.X), int16(at.Min.Y), uint16(at.Dx()), uint16(at.Dy()), 0xffffffff).Reply()
+		if err != nil || !l.shownIn(img.Data) {
+			return
+		}
+	}
+}
+
+// leftovers is what the editor drew inside the frame that wasn't there before:
+// the marks, the dashes, and the bar and status line where they lie over it.
+type leftovers struct {
+	in   image.Rectangle // the part of the picture they are all in
+	view *image.RGBA
+	is   []bool // for each pixel of in, whether it is one
+	n    int
+}
+
+func (p *InPlace) leftovers() leftovers {
+	b := p.ed.Doc.Bounds()
+	before, view := image.NewRGBA(b), image.NewRGBA(b)
+	p.ed.Doc.Render(before, nil)
+	draw.Draw(view, b, p.ed.View(), b.Min, draw.Src)
+	put := func(img image.Image, at image.Rectangle) {
+		draw.Draw(view, at.Sub(p.frame.Min), img, img.Bounds().Min, draw.Src)
+	}
+	if p.barAt.Overlaps(p.frame) {
+		put(p.ed.Bar(), p.barAt)
+	}
+	if p.statusAt.Overlaps(p.frame) {
+		put(appdraw.Tag(p.statusText), p.statusAt)
+	}
+	differs := func(x, y int) bool { return view.RGBAAt(x, y) != before.RGBAAt(x, y) }
+	l := leftovers{view: view}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if differs(x, y) {
+				l.in = l.in.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	l.is = make([]bool, l.in.Dx()*l.in.Dy())
+	for i := range l.is {
+		if differs(l.in.Min.X+i%l.in.Dx(), l.in.Min.Y+i/l.in.Dx()) {
+			l.is[i] = true
+			l.n++
+		}
+	}
+	return l
+}
+
+// shownIn is whether they are still there in bgra, a picture of l.in taken from
+// the screen. A few pixels can match by chance once something else is there.
+func (l leftovers) shownIn(bgra []byte) bool {
+	same := 0
+	for i, is := range l.is {
+		if !is || len(bgra) < i*4+4 {
+			continue
+		}
+		c := l.view.RGBAAt(l.in.Min.X+i%l.in.Dx(), l.in.Min.Y+i/l.in.Dx())
+		if bgra[i*4] == c.B && bgra[i*4+1] == c.G && bgra[i*4+2] == c.R {
+			same++
+		}
+	}
+	return same*10 > l.n
 }
 
 func (p *InPlace) handle(ev xgb.Event) {

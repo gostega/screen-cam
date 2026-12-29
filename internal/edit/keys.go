@@ -191,10 +191,11 @@ func (kb keyboard) key(code byte, state uint16) Key {
 		}
 	}
 	if r == 0 || r > 0x7e {
-		// The tools' letters are Latin, which can be either layout.
-		for _, first := range []uint32{at(0), at(2)} {
-			if first >= 'a' && first <= 'z' {
-				sym = first
+		// The tools' letters are Latin, which can be any of the layouts. Those
+		// after the second come last in the mapping.
+		for i := range kb.per {
+			if l := at(i); l >= 'a' && l <= 'z' {
+				sym = l
 				break
 			}
 		}
