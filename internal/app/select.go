@@ -18,7 +18,9 @@ func (a *App) selectArea() {
 	go func() {
 		a.mu.Lock()
 		if a.selecting || a.dragging || a.annotating {
-			a.annotateNext = false
+			if !a.selecting {
+				a.annotateNext = false // else it is for the area being drawn
+			}
 			a.mu.Unlock()
 			return
 		}

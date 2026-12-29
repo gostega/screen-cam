@@ -38,7 +38,14 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			fps = f
 			tick.Reset(time.Second / time.Duration(fps))
 		}
+		a.grabMu.Lock()
 		r, live, hold := a.frameRect(x)
+		var img []byte
+		var err error
+		if live && !hold {
+			img, err = x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
+		}
+		a.grabMu.Unlock()
 		if !live || hold && !drawn {
 			drawn = false
 			if err := cam.Write(off.Buf); err != nil {
@@ -54,12 +61,11 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			}
 			continue
 		}
-		if sc == nil || !sc.Matches(r.W, r.H) {
-			sc = frame.NewScaler(r.W, r.H, out)
-		}
-		img, err := x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
 		if err != nil {
 			continue // a transient X error; try again next frame
+		}
+		if sc == nil || !sc.Matches(r.W, r.H) {
+			sc = frame.NewScaler(r.W, r.H, out)
 		}
 		sc.Render(img, r.W*4)
 		drawn = true
