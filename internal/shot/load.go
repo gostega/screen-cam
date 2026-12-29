@@ -1,0 +1,220 @@
+package shot
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	_ "image/gif"
+	"image/jpeg"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
+)
+
+// Patterns are the image files Load can read, as a file dialog wants them.
+var Patterns = []string{"*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"}
+
+// maxPixels keeps a huge or hostile file from taking all the memory. It is
+// about 1 GB of pictures while editing.
+const maxPixels = 120e6
+
+// Loaded is an image ready for editing.
+type Loaded struct {
+	Image  *image.RGBA // opaque, with its top left corner at (0, 0)
+	Format string      // "png", "jpeg", "gif", "webp" or "bmp"
+	// Clear is true if the image had transparent parts. They are white in
+	// Image, because marks need something to be drawn on.
+	Clear bool
+}
+
+// Load decodes an image file. A photo is turned the way its camera says.
+func Load(data []byte) (*Loaded, error) {
+	c, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if errors.Is(err, image.ErrFormat) {
+		return nil, errors.New("not a PNG, JPEG, GIF, WebP or BMP image")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c.Width < 1 || c.Height < 1 || float64(c.Width)*float64(c.Height) > maxPixels {
+		return nil, fmt.Errorf("%dx%d is too large to edit", c.Width, c.Height)
+	}
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	b := src.Bounds()
+	img := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.Draw(img, img.Bounds(), src, b.Min, draw.Over)
+	l := &Loaded{Image: img, Format: format}
+	if o, ok := src.(interface{ Opaque() bool }); ok {
+		l.Clear = !o.Opaque()
+	}
+	if format == "jpeg" {
+		l.Image = turn(img, orientation(data))
+	}
+	return l, nil
+}
+
+// orientation is the Exif orientation of a JPEG, 1 to 8. 1 is upright, and
+// what a file without one is.
+func orientation(jpg []byte) int {
+	for i := 2; i+4 <= len(jpg) && jpg[i] == 0xff; {
+		marker, n := jpg[i+1], int(binary.BigEndian.Uint16(jpg[i+2:]))
+		if marker == 0xda || n < 2 || i+2+n > len(jpg) { // the picture itself
+			break
+		}
+		seg := jpg[i+4 : i+2+n]
+		i += 2 + n
+		if marker != 0xe1 || !bytes.HasPrefix(seg, []byte("Exif\x00\x00")) {
+			continue
+		}
+		t := seg[6:]
+		if len(t) < 8 {
+			break
+		}
+		var order binary.ByteOrder = binary.LittleEndian
+		if t[0] == 'M' {
+			order = binary.BigEndian
+		}
+		at := uint64(order.Uint32(t[4:]))
+		if at+2 > uint64(len(t)) {
+			break
+		}
+		for k := range uint64(order.Uint16(t[at:])) {
+			e := at + 2 + k*12
+			if e+12 > uint64(len(t)) {
+				break
+			}
+			if order.Uint16(t[e:]) == 0x0112 {
+				if o := int(order.Uint16(t[e+8:])); o >= 1 && o <= 8 {
+					return o
+				}
+			}
+		}
+		break
+	}
+	return 1
+}
+
+// turn applies an Exif orientation.
+func turn(src *image.RGBA, o int) *image.RGBA {
+	if o <= 1 {
+		return src
+	}
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	size := image.Rect(0, 0, w, h)
+	if o >= 5 {
+		size = image.Rect(0, 0, h, w)
+	}
+	dst := image.NewRGBA(size)
+	for y := range h {
+		for x := range w {
+			var dx, dy int
+			switch o {
+			case 2:
+				dx, dy = w-1-x, y
+			case 3:
+				dx, dy = w-1-x, h-1-y
+			case 4:
+				dx, dy = x, h-1-y
+			case 5:
+				dx, dy = y, x
+			case 6:
+				dx, dy = h-1-y, x
+			case 7:
+				dx, dy = h-1-y, w-1-x
+			case 8:
+				dx, dy = y, w-1-x
+			}
+			s, d := src.PixOffset(x, y), dst.PixOffset(dx, dy)
+			copy(dst.Pix[d:d+4], src.Pix[s:s+4])
+		}
+	}
+	return dst
+}
+
+// CanWrite reports whether EncodeFor knows the type path's name says it is.
+func CanWrite(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".bmp":
+		return true
+	}
+	return false
+}
+
+// EncodeFor is img in the type path's name says, or PNG.
+func EncodeFor(path string, img image.Image) ([]byte, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".jpg", ".jpeg":
+		return EncodeAs("jpeg", img)
+	case ".bmp":
+		return EncodeAs("bmp", img)
+	}
+	return EncodeAs("png", img)
+}
+
+// EncodeAs is img in a format named as Loaded.Format is.
+func EncodeAs(format string, img image.Image) ([]byte, error) {
+	var b bytes.Buffer
+	switch format {
+	case "png":
+		return Encode(img)
+	case "jpeg":
+		err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 93})
+		return b.Bytes(), err
+	case "bmp":
+		err := bmp.Encode(&b, img)
+		return b.Bytes(), err
+	}
+	return nil, fmt.Errorf("can't write %s images", format)
+}
+
+// Write puts data in the file at path, replacing what is there. The old file
+// stays whole until the new one is complete, so a full disk can't lose it.
+func Write(path string, data []byte) error {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p // replace the file, not the link to it
+	}
+	mode := os.FileMode(0o644)
+	if s, err := os.Stat(path); err == nil {
+		if !s.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a file", path)
+		}
+		mode = s.Mode().Perm()
+		// Renaming over a read-only file would work, and ignore what
+		// read-only is for.
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		f.Close()
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".screen-cam-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // does nothing once it is renamed
+	_, err = f.Write(data)
+	if e := f.Chmod(mode); err == nil {
+		err = e
+	}
+	if e := f.Sync(); err == nil {
+		err = e
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}

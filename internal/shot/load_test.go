@@ -1,0 +1,185 @@
+package shot
+
+import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// corners is a picture with a different colour in each quarter.
+func corners(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			c := color.RGBA{0xff, 0, 0, 0xff} // top left: red
+			switch {
+			case x >= w/2 && y < h/2:
+				c = color.RGBA{0, 0xff, 0, 0xff}
+			case x < w/2 && y >= h/2:
+				c = color.RGBA{0, 0, 0xff, 0xff}
+			case y >= h/2:
+				c = color.RGBA{0, 0, 0, 0xff}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	return img
+}
+
+func near(a, b color.RGBA) bool {
+	d := func(x, y uint8) bool { return max(x, y)-min(x, y) < 12 }
+	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B) && a.A == b.A
+}
+
+// withOrientation puts an Exif orientation into a JPEG.
+func withOrientation(jpg []byte, o uint16, order binary.AppendByteOrder, mark string) []byte {
+	t := []byte(mark)
+	t = order.AppendUint16(t, 42)
+	t = order.AppendUint32(t, 8)
+	t = order.AppendUint16(t, 2) // two entries: something else first
+	for _, e := range [][2]uint16{{0x0100, 1}, {0x0112, o}} {
+		t = order.AppendUint16(t, e[0])
+		t = order.AppendUint16(t, 3)
+		t = order.AppendUint32(t, 1)
+		t = order.AppendUint16(t, e[1])
+		t = append(t, 0, 0)
+	}
+	seg := append([]byte("Exif\x00\x00"), t...)
+	out := append([]byte{}, jpg[:2]...)
+	out = append(out, 0xff, 0xe1)
+	out = binary.BigEndian.AppendUint16(out, uint16(len(seg)+2))
+	return append(append(out, seg...), jpg[2:]...)
+}
+
+func TestLoadTurnsPhotos(t *testing.T) {
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, corners(64, 32), &jpeg.Options{Quality: 100}); err != nil {
+		t.Fatal(err)
+	}
+	r, g, bl, k := color.RGBA{0xff, 0, 0, 0xff}, color.RGBA{0, 0xff, 0, 0xff}, color.RGBA{0, 0, 0xff, 0xff}, color.RGBA{0, 0, 0, 0xff}
+	// The corners as seen: top left, top right, bottom left, bottom right.
+	want := map[int][4]color.RGBA{1: {r, g, bl, k}, 2: {g, r, k, bl}, 3: {k, bl, g, r}, 4: {bl, k, r, g},
+		5: {r, bl, g, k}, 6: {bl, r, k, g}, 7: {k, g, bl, r}, 8: {g, k, r, bl}}
+	for o, c := range want {
+		for _, data := range [][]byte{withOrientation(b.Bytes(), uint16(o), binary.LittleEndian, "II"), withOrientation(b.Bytes(), uint16(o), binary.BigEndian, "MM")} {
+			l, err := Load(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, h := l.Image.Bounds().Dx(), l.Image.Bounds().Dy()
+			if (o >= 5) != (w == 32 && h == 64) {
+				t.Errorf("orientation %d: %dx%d", o, w, h)
+			}
+			for i, p := range []image.Point{{4, 4}, {w - 5, 4}, {4, h - 5}, {w - 5, h - 5}} {
+				if got := l.Image.RGBAAt(p.X, p.Y); !near(got, c[i]) {
+					t.Errorf("orientation %d, corner %d: %v, want %v", o, i, got, c[i])
+				}
+			}
+		}
+	}
+	// Nonsense Exif must not crash, or turn anything.
+	whole := withOrientation(b.Bytes(), 6, binary.LittleEndian, "II")
+	for n := range 80 {
+		orientation(whole[:n])
+	}
+	if o := orientation(withOrientation(b.Bytes(), 99, binary.LittleEndian, "II")); o != 1 {
+		t.Errorf("orientation 99 is %d", o)
+	}
+}
+
+func TestLoadFormats(t *testing.T) {
+	src := corners(40, 20)
+	for _, f := range []string{"png", "jpeg", "bmp"} {
+		data, err := EncodeAs(f, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := Load(data)
+		if err != nil || l.Format != f || l.Clear || !near(l.Image.RGBAAt(3, 3), color.RGBA{0xff, 0, 0, 0xff}) {
+			t.Errorf("%s: %+v, %v", f, l, err)
+		}
+	}
+	var b bytes.Buffer
+	gif.Encode(&b, src, nil)
+	if l, err := Load(b.Bytes()); err != nil || l.Format != "gif" {
+		t.Errorf("gif: %+v, %v", l, err)
+	}
+	if _, err := EncodeAs("gif", src); err == nil {
+		t.Error("EncodeAs wrote a gif")
+	}
+	if _, err := Load([]byte("%PDF-1.4 not an image")); err == nil {
+		t.Error("loaded a PDF")
+	}
+	if _, err := Load(nil); err == nil {
+		t.Error("loaded nothing")
+	}
+	b.Reset()
+	png.Encode(&b, image.NewPaletted(image.Rect(0, 0, 20000, 20000), color.Palette{color.Black, color.White}))
+	if _, err := Load(b.Bytes()); err == nil {
+		t.Error("loaded 400 megapixels")
+	}
+}
+
+func TestLoadTransparent(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+	img.Set(5, 5, color.NRGBA{0xff, 0, 0, 0xff})
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	l, err := Load(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Clear || l.Image.RGBAAt(0, 0) != (color.RGBA{0xff, 0xff, 0xff, 0xff}) || l.Image.RGBAAt(5, 5) != (color.RGBA{0xff, 0, 0, 0xff}) {
+		t.Errorf("clear=%v, corner %v, dot %v", l.Clear, l.Image.RGBAAt(0, 0), l.Image.RGBAAt(5, 5))
+	}
+}
+
+func TestWriteKeepsTheOldFileUntilDone(t *testing.T) {
+	dir := t.TempDir()
+	p, link := filepath.Join(dir, "a.png"), filepath.Join(dir, "link.png")
+	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(p, link)
+	if err := Write(link, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "new" {
+		t.Errorf("the file is %q", b)
+	}
+	if s, _ := os.Lstat(link); s.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced")
+	}
+	if s, _ := os.Stat(p); s.Mode().Perm() != 0o600 {
+		t.Errorf("the mode is now %v", s.Mode())
+	}
+	if err := Write(dir, []byte("x")); err == nil {
+		t.Error("wrote over a folder")
+	}
+	if os.Getuid() != 0 {
+		os.Chmod(p, 0o400)
+		if err := Write(p, []byte("x")); err == nil {
+			t.Error("replaced a read-only file")
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".screen-cam-*")); len(left) > 0 {
+		t.Errorf("left behind %v", left)
+	}
+}
+
+func TestSaveNewNeverReplaces(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new")
+	for _, want := range []string{"plan_marked.png", "plan_marked-2.png", "plan_marked-3.png"} {
+		p, err := SaveNew([]byte("x"), dir, "plan_marked")
+		if err != nil || filepath.Base(p) != want {
+			t.Errorf("saved %s, %v; want %s", p, err, want)
+		}
+	}
+}

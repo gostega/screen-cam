@@ -30,6 +30,8 @@ type Owner struct {
 
 	mu   sync.Mutex
 	data []byte
+	idle *sync.Cond // data is nil, or the connection has gone
+	gone bool
 	// INCR transfers in flight, by requestor window and property.
 	sends map[sendKey]*send
 }
@@ -51,6 +53,7 @@ func New() (*Owner, error) {
 		return nil, fmt.Errorf("clipboard: connect to X: %w", err)
 	}
 	o := &Owner{c: c, sends: map[sendKey]*send{}}
+	o.idle = sync.NewCond(&o.mu)
 	for _, a := range []struct {
 		name string
 		dst  *xproto.Atom
@@ -93,10 +96,25 @@ func (o *Owner) SetPNG(png []byte) error {
 // Close gives up the clipboard and the connection.
 func (o *Owner) Close() { o.c.Close() }
 
+// Wait returns once there is nothing left to serve: another program has
+// copied something, or the display has gone. A process that has copied must
+// not exit before that, or there is nothing to paste.
+func (o *Owner) Wait() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for o.data != nil && !o.gone {
+		o.idle.Wait()
+	}
+}
+
 func (o *Owner) loop() {
 	for {
 		ev, err := o.c.WaitForEvent()
 		if ev == nil && err == nil {
+			o.mu.Lock()
+			o.gone = true
+			o.idle.Broadcast()
+			o.mu.Unlock()
 			return // connection closed
 		}
 		switch e := ev.(type) {
@@ -105,6 +123,7 @@ func (o *Owner) loop() {
 		case xproto.SelectionClearEvent:
 			o.mu.Lock()
 			o.data = nil
+			o.idle.Broadcast()
 			o.mu.Unlock()
 		case xproto.PropertyNotifyEvent:
 			if e.State == xproto.PropertyDelete {
