@@ -3,6 +3,14 @@
 All notable changes, newest first. One section per release, written from the
 commits by `jat release`. Every release says what upgrading does to your data.
 
+## v0.3.1 — 2026-12-30
+
+### Changed
+
+- The presets no longer show above a frame you have drawn with Ctrl+Shift+Space. They come back when you switch to a preset or go back to following the mouse.
+
+Upgrade: nothing to do
+
 ## v0.3.0 — 2026-12-29
 
 ### Added
