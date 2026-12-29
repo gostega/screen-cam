@@ -111,7 +111,11 @@ func (o *Owner) Wait() {
 	defer o.mu.Unlock()
 	for !o.gone && (o.data != nil || o.sending()) {
 		if o.data == nil {
-			time.AfterFunc(stall, o.idle.Broadcast)
+			time.AfterFunc(stall, func() {
+				o.mu.Lock() // not until Wait below is listening
+				defer o.mu.Unlock()
+				o.idle.Broadcast()
+			})
 		}
 		o.idle.Wait()
 	}
@@ -207,10 +211,18 @@ func (o *Owner) next(k sendKey) {
 	o.mu.Unlock()
 	xproto.ChangeProperty(o.c, xproto.PropModeReplace, k.w, k.p, o.png, 8, uint32(len(chunk)), chunk)
 	if len(chunk) == 0 {
-		xproto.ChangeWindowAttributes(o.c, k.w, xproto.CwEventMask, []uint32{0})
-		o.c.Sync() // before Wait lets the process exit
 		o.mu.Lock()
 		delete(o.sends, k)
+		more := false // for the same window
+		for other := range o.sends {
+			more = more || other.w == k.w
+		}
+		o.mu.Unlock()
+		if !more {
+			xproto.ChangeWindowAttributes(o.c, k.w, xproto.CwEventMask, []uint32{0})
+		}
+		o.c.Sync() // before Wait lets the process exit
+		o.mu.Lock()
 		o.idle.Broadcast()
 		o.mu.Unlock()
 	}

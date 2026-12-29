@@ -15,10 +15,33 @@ import (
 	"github.com/jezek/xgb/xproto"
 )
 
+// owned waits for the clipboard to have an owner, or to have none. Neither
+// starting xclip nor closing a connection has taken effect when it returns.
+func owned(t *testing.T, want bool) {
+	t.Helper()
+	o, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	for range 200 {
+		if r, err := xproto.GetSelectionOwner(o.c, o.clipboard).Reply(); err == nil && (r.Owner != 0) == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for the clipboard's owner to be there: %v", want)
+}
+
 // What another program copied is read whole, whatever its size: xclip sends
 // anything large in pieces.
 func TestReadImage(t *testing.T) {
 	display(t)
+	if o, err := New(); err == nil { // take it from whatever ran before, and let go
+		o.SetPNG([]byte("x"))
+		o.Close()
+	}
+	owned(t, false)
 	for _, n := range []int{100, 300 << 10, 6 << 20} {
 		data := make([]byte, n)
 		rand.New(rand.NewSource(int64(n))).Read(data)
@@ -27,6 +50,7 @@ func TestReadImage(t *testing.T) {
 		if err := exec.Command("xclip", "-selection", "clipboard", "-t", "image/png", "-i", p).Run(); err != nil {
 			t.Fatal(err)
 		}
+		owned(t, true)
 		if got, err := ReadImage(); err != nil || !bytes.Equal(got, data) {
 			t.Errorf("%d bytes from xclip: read %d, %v", n, len(got), err)
 		}
@@ -39,6 +63,7 @@ func TestReadImage(t *testing.T) {
 			t.Errorf("%d bytes from ourselves: read %d, %v", n, len(got), err)
 		}
 		o.Close()
+		owned(t, false)
 	}
 	if _, err := ReadImage(); !errors.Is(err, ErrNoImage) {
 		t.Errorf("an empty clipboard: %v", err)
@@ -147,5 +172,48 @@ func TestWaitFinishesAPaste(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Error("still waiting for a paste that was given up")
+	}
+}
+
+// Two pastes into one window at once both finish.
+func TestTwoPastesIntoOneWindow(t *testing.T) {
+	display(t)
+	o, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	o.SetPNG(make([]byte, 3*Chunk))
+	c, err := xgb.NewConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w, _ := xproto.NewWindowId(c)
+	xproto.CreateWindow(c, 0, w, xproto.Setup(c).DefaultScreen(c).Root, -1, -1, 1, 1, 0, xproto.WindowClassInputOnly, 0, 0, nil)
+	props := []xproto.Atom{o.png, o.targets}
+	for _, p := range props {
+		xproto.ConvertSelection(c, w, o.clipboard, o.png, p, xproto.TimeCurrentTime)
+	}
+	c.Sync()
+	time.Sleep(100 * time.Millisecond)
+	for _, p := range props { // the first to its end, then the second
+		got := 0
+		for range 40 {
+			r, err := xproto.GetProperty(c, true, w, p, xproto.AtomAny, 0, uint32(Chunk)).Reply()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Type == o.png {
+				got += len(r.Value)
+				if len(r.Value) == 0 {
+					break
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if got != 3*Chunk {
+			t.Errorf("%d bytes arrived", got)
+		}
 	}
 }
