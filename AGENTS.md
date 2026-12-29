@@ -33,7 +33,8 @@ against codes shown on screen. Pure Go, X11 only.
   `select` goes to the one running; `--no-tray`,
   `follow`, `pattern`, `desktop-entry` for checks and install.
 - `internal/app` — the tray app: state, actions, tray menu, camera loop,
-  desktop glue (zenity, notifications, autostart, single-instance lock), and
+  desktop glue (zenity, notifications, autostart, single-instance lock), the
+  editor windows' own process, `screen-cam edit` (`editor.go`), and
   `screen-cam <action>` sent to the running app (`control.go`).
 - `internal/xui` — global shortcuts, the outline, size tag, hint bar, the
   presets above the frame, the panel of shortcuts beside it, and drag handles
@@ -41,7 +42,8 @@ against codes shown on screen. Pure Go, X11 only.
 - `internal/markup` — a picture with marks on it: undo, hit testing, rendering.
   No windows or input. `internal/ink` draws its shapes.
 - `internal/edit` — the annotation editor: tools, keys and toolbar, and the
-  windows that show it in place on the screen.
+  windows that show it: in place on the screen (`inplace.go`), and an ordinary
+  one with a menu and zoom (`window.go`, `menu.go`, `view.go`).
 - `internal/config` — config.json and presets.json, key parsing.
 - `internal/draw` — tray icons, tag text, the off card.
 - `internal/capture` — X11 connection, pointer, `GetImage`.

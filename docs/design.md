@@ -117,7 +117,9 @@ app take keys (Wayland itself is still a non-goal).
 ## Annotating a screenshot (issue #13)
 
 Proposal v1, 2026-12-30: https://claude.ai/artifact/AHS1NBAhHNNbm9qxve2Giz
-(A1–A10). **Verdict: accepted with one change, 2026-12-30.**
+(A1–A10). **Verdict: accepted with one change, 2026-12-30.** The maintainer
+tried the in-place editor the same day: *"Drawing feels right. Typing goes to the
+editor. everything looks and feels good and natural."*
 
 - **A7, saving over the original is allowed, on purpose.** The proposal never
   overwrote an opened image. The maintainer: *""never" overwritten is a bit
@@ -146,7 +148,26 @@ Choices made while building:
   because tall usually means large text. They average the original picture only.
 - **A bar that has to lie over the picture has a grip** to drag it by. It was
   not in the mock.
-- **`golang.org/x/text`** comes in with the font package; the marks use Go Bold.
+- **`golang.org/x/text`** decodes the older keysyms that Polish, Czech, Russian
+  and Greek layouts still send. The marks use Go Bold, the window Go Regular.
+- **Each editor window belongs to a process of its own**, `screen-cam edit`, even
+  when the tray app opens it. Quitting or upgrading Screen Cam then can't take
+  unsaved marks along, and a crash in the editor can't stop the camera. It calls
+  itself `screen-cam-edit`, because the installer stops everything named
+  `screen-cam`. X has no clipboard store, so the process stays after its window
+  closes for as long as what it copied can still be pasted.
+- **A picture moves from the frame to a window** through that process's standard
+  input, with its marks and undo steps. The editor on the frame closes only once
+  the window says it is up.
+- **Ctrl+S in a window makes one copy and goes on saving to it.** In place, each
+  Ctrl+S makes a new file, as a screenshot does.
+- **Save over original… asks first**, writes the file's own format, and replaces
+  it in one step, so a full disk can't leave half a photo. Transparent parts of an
+  opened image are white, because marks need something to be drawn on; saving that
+  over the original would lose them, so it is off for those images.
+- **Installing must not take over as the image viewer.** On a desktop that names
+  no default, the newest entry can become it, so `install.sh` puts back what
+  opened each type before.
 
 Settled by the maintainer beforehand, 2026-12-30:
 

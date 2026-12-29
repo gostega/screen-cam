@@ -125,6 +125,29 @@ guarantee that nobody can work it out.
 Annotating never starts the camera. If the camera is on, it holds its last
 picture until you finish, so your marks aren't seen.
 
+### Annotate in a window
+
+The editor also comes as an ordinary window, with the same tools and keys, a
+menu, and zoom (`Ctrl`+wheel, `Ctrl+0` for actual size). Use it for an image you
+already have:
+
+- In the file manager, right-click an image and choose **Open With ▸ Screen
+  Cam**. This works when Screen Cam isn't running.
+- In the tray menu, **Open image…** or **Open image from clipboard**.
+- In an editor window, `Ctrl+O` or `Ctrl+V`. Each picture gets its own window.
+- In a terminal, `screen-cam edit plan.jpg` or `screen-cam edit --clipboard`.
+
+To move the frame you're annotating to a window, marks and all, press the window
+button on the toolbar. To always start in one, turn on **Preferences ▸ Annotate
+in a window**.
+
+It opens PNG, JPEG, GIF, WebP and BMP. `Ctrl+S` saves a copy in the screenshot
+folder (`plan.jpg` becomes `plan_marked.png`) and goes on saving to that copy.
+**Save as…** (`Ctrl+Shift+S`) lets you choose. To replace the image you opened,
+use **File ▸ Save over original…**, which has no key and asks first. It's off for
+GIF, WebP and images with transparent parts, which it couldn't write back as they
+were. A replaced photo loses its camera details, such as the date and place.
+
 ### Use your desktop's own shortcuts, or a script
 
 While Screen Cam is running, `screen-cam` with an action does what that action's
@@ -134,6 +157,7 @@ shortcut does:
 screen-cam select        # draw the frame on the screen
 screen-cam screenshot    # take a screenshot of the frame
 screen-cam annotate      # mark up the frame
+screen-cam edit FILE     # mark up an image in a window; needs no tray app
 screen-cam toggle        # start or stop the camera
 screen-cam preset 2      # switch to your second preset
 ```
