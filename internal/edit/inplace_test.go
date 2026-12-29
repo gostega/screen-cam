@@ -2,6 +2,7 @@ package edit
 
 import (
 	"image"
+	"image/draw"
 	"testing"
 
 	"github.com/gostega/screen-cam/internal/config"
@@ -157,7 +158,14 @@ func TestLeftovers(t *testing.T) {
 	e.Do(Undo)
 	e.Refresh()
 	p.barAt = image.Rectangle{Max: e.Bar().Bounds().Size()}.Add(at.Add(image.Pt(5, 5)))
-	if l := p.leftovers(); l.n == 0 || l.shownIn(grab(before, l.in)) {
+	l = p.leftovers()
+	if l.n == 0 || l.shownIn(grab(before, l.in)) {
 		t.Errorf("the bar over the picture left %d pixels", l.n)
+	}
+	screen := image.NewRGBA(b)
+	draw.Draw(screen, b, before, image.Point{}, draw.Src)
+	draw.Draw(screen, e.Bar().Bounds().Add(image.Pt(5, 5)), e.Bar(), image.Point{}, draw.Src)
+	if !l.shownIn(grab(screen, l.in)) {
+		t.Error("the bar is on the screen and wasn't noticed")
 	}
 }
