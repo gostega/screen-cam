@@ -114,6 +114,26 @@ app take keys (Wayland itself is still a non-goal).
 - **`select` waits up to a second for the keyboard**, as it does for a menu: the
   desktop holds it until the shortcut's key is let go.
 
+## Annotating a screenshot (issue #13)
+
+Proposal v1, 2026-12-30: https://claude.ai/artifact/AHS1NBAhHNNbm9qxve2Giz
+(A1–A10). **Verdict: pending. Don't build the editor before it.**
+
+Settled by the maintainer beforehand, 2026-12-30:
+
+- **Built in**, with arrows, boxes, circles, text, numbers that count up,
+  pixelate and highlight. Marks can be moved, deleted and undone, not resized.
+- **Both editors**, in place on the screen and in a window: *"both, user can
+  choose via preference"*.
+- **Ctrl+Alt+E goes straight to editing** the frame that is up. Also: open the
+  editor after a screenshot (a preference), open an image file from the menu or
+  the file manager, and *"open from clipboard"*.
+- **Copied automatically** on a screenshot or when the editor opens. Ctrl+C
+  copies. Ctrl+S saves to the folder in the preferences, or asks if that is the
+  preference or no folder is set.
+- **Markup on a call** is wanted, *"but that should be a toggle"*. It moves
+  the "overlays" non-goal in `spec.md`, so it is put to him as A8.
+
 ## Session reports
 
 - 2026-11-17, M2 tray build (v0.1.0-rc1): https://claude.ai/artifact/D9cqzygop3HJEzCmLPNtBw
