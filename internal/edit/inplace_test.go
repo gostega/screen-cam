@@ -107,4 +107,57 @@ func TestKeyboard(t *testing.T) {
 	if e.Tool != ToolCircle {
 		t.Error("the C key on a Cyrillic layout didn't choose the circle")
 	}
+	// Two Cyrillic layouts, then a Latin one, which comes after AltGr's columns.
+	kb = keyboard{min: 8, per: 8, syms: []uint32{0x6d3, 0x6f3, 0x6d3, 0x6f3, 0, 0, 'c', 'C'}}
+	if k := kb.key(8, 2<<13); k.Sym != 'c' {
+		t.Errorf("a Latin letter in the third layout wasn't found: %#x", k.Sym)
+	}
+}
+
+// After closing, the editor is on the screen until a compositor draws again.
+func TestLeftovers(t *testing.T) {
+	e := newTest()
+	b := e.Doc.Bounds()
+	at := image.Pt(300, 200)
+	p := &InPlace{display: &display{screen: image.Rect(0, 0, 1920, 1080)}, ed: e, frame: b.Add(at), barAt: image.Rect(0, 900, 500, 940), statusAt: image.Rect(0, 0, 50, 21)}
+	grab := func(img *image.RGBA, r image.Rectangle) []byte {
+		var out []byte
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				c := img.RGBAAt(x, y)
+				out = append(out, c.B, c.G, c.R, 0)
+			}
+		}
+		return out
+	}
+	e.Refresh()
+	if l := p.leftovers(); l.n != 0 || !l.in.Empty() {
+		t.Errorf("with nothing drawn there are %d leftovers in %v", l.n, l.in)
+	}
+
+	before := image.NewRGBA(b)
+	e.Doc.Render(before, nil)
+	e.Do(ToolBox)
+	e.Press(image.Pt(20, 20))
+	e.Move(image.Pt(60, 50), false)
+	e.Release(image.Pt(60, 50), false)
+	e.Refresh()
+	l := p.leftovers()
+	if l.n == 0 || !image.Rect(20, 20, 60, 50).In(l.in) || l.in == b {
+		t.Fatalf("a box left %d pixels in %v", l.n, l.in)
+	}
+	if !l.shownIn(grab(e.View(), l.in)) {
+		t.Error("the box is on the screen and wasn't noticed")
+	}
+	if l.shownIn(grab(before, l.in)) {
+		t.Error("the box has gone and is still waited for")
+	}
+
+	// A bar lying over the picture counts too, with nothing drawn.
+	e.Do(Undo)
+	e.Refresh()
+	p.barAt = image.Rectangle{Max: e.Bar().Bounds().Size()}.Add(at.Add(image.Pt(5, 5)))
+	if l := p.leftovers(); l.n == 0 || l.shownIn(grab(before, l.in)) {
+		t.Errorf("the bar over the picture left %d pixels", l.n)
+	}
 }
