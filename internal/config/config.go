@@ -57,6 +57,7 @@ type Config struct {
 	// ScreenshotOnSelect copies an area to the clipboard as soon as it has
 	// been drawn; off, the frame waits there for the screenshot shortcut.
 	ScreenshotOnSelect bool      `json:"screenshot_on_select"`
+	AnnotateInWindow   bool      `json:"annotate_in_window"`
 	Shortcuts          Shortcuts `json:"shortcuts"`
 }
 

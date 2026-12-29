@@ -22,6 +22,7 @@ type tray struct {
 	status, toggle, selectArea, annotate  *systray.MenuItem
 	shot, openShots, shotsDir, hints      *systray.MenuItem
 	shotOnSelect, presetsBar, list        *systray.MenuItem
+	openImage, openClip, inWindow         *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
 	save, editPresets, editShortcuts      *systray.MenuItem
 	bigger, smaller, aspect               *systray.MenuItem
@@ -67,6 +68,8 @@ func (a *App) buildTray() {
 	t.selectArea = systray.AddMenuItem("", "")
 	t.shot = systray.AddMenuItem("", "")
 	t.annotate = systray.AddMenuItem("", "")
+	t.openImage = systray.AddMenuItem("Open image…", "")
+	t.openClip = systray.AddMenuItem("Open image from clipboard", "")
 	t.openShots = systray.AddMenuItem("Open screenshots folder", "")
 	systray.AddSeparator()
 	head := systray.AddMenuItem("Presets", "")
@@ -87,6 +90,7 @@ func (a *App) buildTray() {
 	prefs := systray.AddMenuItem("Preferences", "")
 	t.shotsDir = prefs.AddSubMenuItem("Screenshot folder…", "")
 	t.shotOnSelect = prefs.AddSubMenuItemCheckbox("Copy selected area to clipboard", "", true)
+	t.inWindow = prefs.AddSubMenuItemCheckbox("Annotate in a window", "", false)
 	t.outline = prefs.AddSubMenuItemCheckbox("Show outline", "", true)
 	t.hints = prefs.AddSubMenuItemCheckbox("Show shortcut hints", "", true)
 	t.presetsBar = prefs.AddSubMenuItemCheckbox("Show presets above the frame", "", true)
@@ -122,6 +126,12 @@ func (a *App) trayClicks() {
 			a.screenshot()
 		case <-t.annotate.ClickedCh:
 			a.annotate()
+		case <-t.openImage.ClickedCh:
+			a.openEditor(nil)
+		case <-t.openClip.ClickedCh:
+			a.openEditor(nil, "--clipboard")
+		case <-t.inWindow.ClickedCh:
+			a.setAnnotateInWindow(!t.inWindow.Checked())
 		case <-t.openShots.ClickedCh:
 			a.openShots()
 		case <-t.shotsDir.ClickedCh:
@@ -199,6 +209,7 @@ func (a *App) updateTray() {
 	outlineOn, hintsOn := a.conf.ShowOutline, a.conf.ShowHints
 	presetsOn, listOn := a.conf.ShowPresets, a.conf.ShowList
 	shotsDir, shotOnSelect := a.conf.ScreenshotDir, a.conf.ScreenshotOnSelect
+	inWindow := a.conf.AnnotateInWindow
 	aspect := viewport.Aspects[viewport.AspectIndex(viewport.Rect{W: w, H: h})]
 	a.mu.Unlock()
 
@@ -258,6 +269,7 @@ func (a *App) updateTray() {
 	t.setTitle(t.list, hint("Show shortcut list", sc.List))
 	setChecked(t.list, listOn)
 	setChecked(t.shotOnSelect, shotOnSelect)
+	setChecked(t.inWindow, inWindow)
 	setChecked(t.login, autostartEnabled())
 	t.setTitle(t.version, fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))
 
