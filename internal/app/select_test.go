@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,18 +75,19 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 	if d == "" || d != os.Getenv("DISPLAY") {
 		t.Skip("needs SCREEN_CAM_TEST_DISPLAY=$DISPLAY on a throwaway display")
 	}
+	a := &App{conf: config.Default(), presets: config.DefaultPresets(), active: 1, w: 640, h: 480,
+		live: true, pinned: true, rect: viewport.Rect{X: 900, Y: 600, W: 640, H: 480},
+		configPath: filepath.Join(t.TempDir(), "config.json")}
+	var err error
+	if a.ui, err = xui.New(xui.Events{}); err != nil {
+		t.Fatal(err)
+	}
+	defer a.ui.Close()
 	x, err := capture.Connect()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	a := &App{conf: config.Default(), presets: config.DefaultPresets(), active: 1, w: 640, h: 480,
-		live: true, pinned: true, rect: viewport.Rect{X: 900, Y: 600, W: 640, H: 480},
-		configPath: filepath.Join(t.TempDir(), "config.json")}
-	if a.ui, err = xui.New(xui.Events{}); err != nil {
-		t.Fatal(err)
-	}
-	defer a.ui.Close()
 	a.screenW, a.screenH = a.ui.ScreenSize()
 	a.conf.ScreenshotOnSelect = false // its tag would be up there too
 	a.ui.SetOutline(true)
@@ -96,9 +98,8 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 
 	// The bar ends level with the frame's right edge, above the handles. The
 	// tag starts at the left and is shorter than any frame here.
-	check := func(when string, want bool) {
+	onScreen := func() bool {
 		t.Helper()
-		time.Sleep(150 * time.Millisecond)
 		r := a.ui.Shown()
 		img, err := x.Grab(x.Root(), r.X+r.W-2, r.Y-60, 1, 40)
 		if err != nil {
@@ -108,7 +109,12 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 		for i := 0; i < len(img); i += 4 {
 			got = got || img[i+2] == 0xff && img[i+1] == 0x4a && img[i] == 0x3a
 		}
-		if got != want {
+		return got
+	}
+	check := func(when string, want bool) {
+		t.Helper()
+		time.Sleep(150 * time.Millisecond)
+		if got := onScreen(); got != want {
 			t.Errorf("%s: presets on screen %v, want %v", when, got, want)
 		}
 	}
@@ -130,4 +136,44 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 	draw()
 	a.setPresetsShown(true)
 	check("the preference turned on", true)
+
+	// The same by editing config.json, but not by editing something else in it.
+	draw()
+	c := a.cfg()
+	c.FPS = 15
+	a.setConfig(c)
+	a.refresh()
+	check("another setting edited", false)
+	for _, on := range []bool{false, true} {
+		c.ShowPresets = on
+		a.setConfig(c)
+		a.refresh()
+	}
+	check("show_presets edited to false, then true", true)
+
+	// Refreshes come from several goroutines at once. One that read the state
+	// before a preset was chosen must not have the last word.
+	stale := 0
+	for i := range 300 {
+		a.mu.Lock()
+		a.drawn = true
+		a.mu.Unlock()
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Add(1)
+			go func() { defer wg.Done(); a.updatePanel() }()
+		}
+		time.Sleep(time.Duration(i%30) * 10 * time.Microsecond)
+		a.mu.Lock()
+		a.drawn = false
+		a.mu.Unlock()
+		a.updatePanel()
+		wg.Wait()
+		if !onScreen() {
+			stale++
+		}
+	}
+	if stale > 0 {
+		t.Errorf("an old refresh won %d times out of 300", stale)
+	}
 }

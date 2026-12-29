@@ -46,6 +46,8 @@ type App struct {
 	helping   bool        // camera off, frame left up to show the shortcut list
 	hideTimer *time.Timer // takes a frame shown with the camera off away again
 
+	panelMu sync.Mutex // one updatePanel at a time; taken before mu
+
 	shotMu sync.Mutex // one screenshot at a time
 	shotX  *capture.X // the screenshot's own X connection, made on first use
 	clip   *clipboard.Owner
@@ -471,6 +473,16 @@ func (a *App) bindKeys() {
 	}
 }
 
+// setConfig takes over a config.json edited by hand.
+func (a *App) setConfig(c config.Config) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.ShowPresets && !a.conf.ShowPresets {
+		a.drawn = false // as turning it on in Preferences does
+	}
+	a.conf = c
+}
+
 // watchFiles reloads config.json and presets.json when they change. A bad
 // edit is reported and the last good copy kept.
 func (a *App) watchFiles() {
@@ -487,9 +499,7 @@ func (a *App) watchFiles() {
 			if c, err := config.LoadConfig(a.configPath); err != nil {
 				notify("config.json not loaded", err.Error()+"\nKept the previous settings.")
 			} else {
-				a.mu.Lock()
-				a.conf = c
-				a.mu.Unlock()
+				a.setConfig(c)
 				a.ui.SetOutline(c.ShowOutline)
 				a.bindKeys()
 				a.refresh()
