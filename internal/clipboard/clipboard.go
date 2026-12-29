@@ -211,6 +211,7 @@ func (o *Owner) next(k sendKey) {
 	o.mu.Unlock()
 	xproto.ChangeProperty(o.c, xproto.PropModeReplace, k.w, k.p, o.png, 8, uint32(len(chunk)), chunk)
 	if len(chunk) == 0 {
+		o.c.Sync() // before Wait can see it is done, and let the process exit
 		o.mu.Lock()
 		delete(o.sends, k)
 		more := false // for the same window
@@ -221,7 +222,6 @@ func (o *Owner) next(k sendKey) {
 		if !more {
 			xproto.ChangeWindowAttributes(o.c, k.w, xproto.CwEventMask, []uint32{0})
 		}
-		o.c.Sync() // before Wait lets the process exit
 		o.mu.Lock()
 		o.idle.Broadcast()
 		o.mu.Unlock()
