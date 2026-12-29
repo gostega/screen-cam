@@ -133,6 +133,8 @@ Settled by the maintainer beforehand, 2026-12-30:
   preference or no folder is set.
 - **Markup on a call** is wanted, *"but that should be a toggle"*. It moves
   the "overlays" non-goal in `spec.md`, so it is put to him as A8.
+- **Later, issue #22:** other styles and colours for the number circles. The
+  first version has the dark circle only.
 
 ## Session reports
 
