@@ -10,6 +10,7 @@ package clipboard
 import (
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
@@ -44,7 +45,12 @@ type sendKey struct {
 type send struct {
 	data []byte
 	off  int
+	last time.Time // when the other side last asked for more
 }
+
+// stall is how long a paste can go without asking for more before Wait takes
+// it as abandoned.
+var stall = 5 * time.Second
 
 // New connects to the display and starts answering paste requests.
 func New() (*Owner, error) {
@@ -97,14 +103,28 @@ func (o *Owner) SetPNG(png []byte) error {
 func (o *Owner) Close() { o.c.Close() }
 
 // Wait returns once there is nothing left to serve: another program has
-// copied something, or the display has gone. A process that has copied must
-// not exit before that, or there is nothing to paste.
+// copied something and no paste is still going, or the display has gone. A
+// process that has copied must not exit before that, or there is nothing to
+// paste.
 func (o *Owner) Wait() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for o.data != nil && !o.gone {
+	for !o.gone && (o.data != nil || o.sending()) {
+		if o.data == nil {
+			time.AfterFunc(stall, o.idle.Broadcast)
+		}
 		o.idle.Wait()
 	}
+}
+
+// sending is whether a paste is still going. Called with o.mu held.
+func (o *Owner) sending() bool {
+	for _, s := range o.sends {
+		if time.Since(s.last) < stall {
+			return true
+		}
+	}
+	return false
 }
 
 func (o *Owner) loop() {
@@ -158,7 +178,7 @@ func (o *Owner) answer(e xproto.SelectionRequestEvent) {
 		// deletion of the property asks for the next chunk (next).
 		xproto.ChangeWindowAttributes(o.c, e.Requestor, xproto.CwEventMask, []uint32{xproto.EventMaskPropertyChange})
 		o.mu.Lock()
-		o.sends[sendKey{e.Requestor, prop}] = &send{data: data}
+		o.sends[sendKey{e.Requestor, prop}] = &send{data: data, last: time.Now()}
 		o.mu.Unlock()
 		size := make([]byte, 4)
 		xgb.Put32(size, uint32(len(data)))
@@ -183,13 +203,15 @@ func (o *Owner) next(k sendKey) {
 	}
 	end := min(s.off+Chunk, len(s.data))
 	chunk := s.data[s.off:end]
-	s.off = end
-	if len(chunk) == 0 {
-		delete(o.sends, k)
-	}
+	s.off, s.last = end, time.Now()
 	o.mu.Unlock()
 	xproto.ChangeProperty(o.c, xproto.PropModeReplace, k.w, k.p, o.png, 8, uint32(len(chunk)), chunk)
 	if len(chunk) == 0 {
 		xproto.ChangeWindowAttributes(o.c, k.w, xproto.CwEventMask, []uint32{0})
+		o.c.Sync() // before Wait lets the process exit
+		o.mu.Lock()
+		delete(o.sends, k)
+		o.idle.Broadcast()
+		o.mu.Unlock()
 	}
 }

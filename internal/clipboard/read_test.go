@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/xproto"
 )
 
 // What another program copied is read whole, whatever its size: xclip sends
@@ -71,5 +74,78 @@ func TestWait(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Error("still waiting after another program copied")
+	}
+}
+
+// A paste that is under way when another program copies is finished before
+// Wait returns, and one that has been given up isn't waited for long.
+func TestWaitFinishesAPaste(t *testing.T) {
+	display(t)
+	defer func(d time.Duration) { stall = d }(stall)
+	stall = 600 * time.Millisecond
+	o, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	o.SetPNG(make([]byte, 3*Chunk))
+	c, err := xgb.NewConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w, _ := xproto.NewWindowId(c)
+	s := xproto.Setup(c).DefaultScreen(c)
+	xproto.CreateWindow(c, 0, w, s.Root, -1, -1, 1, 1, 0, xproto.WindowClassInputOnly, s.RootVisual, 0, nil)
+	xproto.ConvertSelection(c, w, o.clipboard, o.png, o.png, xproto.TimeCurrentTime)
+	c.Sync()
+	time.Sleep(100 * time.Millisecond) // it is answered, and waiting to be asked for more
+
+	x := exec.Command("xclip", "-selection", "clipboard", "-i")
+	x.Stdin = strings.NewReader("text")
+	x.Run()
+	start, done := time.Now(), make(chan struct{})
+	go func() { o.Wait(); close(done) }()
+	got := 0
+	for more := true; more; {
+		time.Sleep(50 * time.Millisecond)
+		r, err := xproto.GetProperty(c, true, w, o.png, xproto.AtomAny, 0, uint32(Chunk)).Reply()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Type == o.png {
+			got += len(r.Value)
+			more = len(r.Value) > 0
+		}
+		select {
+		case <-done:
+			if got < 3*Chunk { // the end mark is left on w for it to read
+				t.Fatalf("Wait returned with %d bytes sent", got)
+			}
+		default:
+		}
+	}
+	if got != 3*Chunk {
+		t.Errorf("%d bytes arrived", got)
+	}
+	select {
+	case <-done:
+	case <-time.After(300 * time.Millisecond):
+		t.Errorf("still waiting %v after the paste began", time.Since(start))
+	}
+
+	o.SetPNG(make([]byte, 3*Chunk))
+	xproto.ConvertSelection(c, w, o.clipboard, o.png, o.png, xproto.TimeCurrentTime)
+	c.Sync()
+	time.Sleep(100 * time.Millisecond)
+	x = exec.Command("xclip", "-selection", "clipboard", "-i")
+	x.Stdin = strings.NewReader("text")
+	x.Run()
+	done = make(chan struct{})
+	go func() { o.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Error("still waiting for a paste that was given up")
 	}
 }
