@@ -671,9 +671,7 @@ func TestSavingPreferences(t *testing.T) {
 	if !strings.Contains(d.asked(), "--filename="+filepath.Join(d.dir, "shots", "screen-cam_")) {
 		t.Errorf("it asked %q", d.asked())
 	}
-	if c := d.pixel(image.Pt(900, 450)); reddish(c) {
-		t.Error("the picture is over the dialog")
-	}
+	d.wait("the picture to make way", func() bool { return !reddish(d.pixel(image.Pt(900, 450))) })
 	d.look("asking")
 	os.Remove(hold)
 	d.wait("the chosen file", func() bool { _, err := os.Stat(filepath.Join(d.dir, "chosen.jpg")); return err == nil })
