@@ -100,6 +100,11 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 	// tag starts at the left and is shorter than any frame here.
 	onScreen := func() bool {
 		t.Helper()
+		// A round trip on the overlay's own connection: x could otherwise
+		// look before the server has got to what the overlay asked for.
+		if _, _, err := a.ui.Pointer(); err != nil {
+			t.Fatal(err)
+		}
 		r := a.ui.Shown()
 		img, err := x.Grab(x.Root(), r.X+r.W-2, r.Y-60, 1, 40)
 		if err != nil {
