@@ -1,7 +1,6 @@
 package edit
 
 import (
-	"fmt"
 	"image"
 	"time"
 
@@ -12,11 +11,10 @@ import (
 )
 
 const (
-	outline = 3   // the frame's outline, which xui draws round the picture
-	statusH = 21  // the status line's height
-	between = 2   // between the status line and the bar
-	overlap = 12  // from the picture's edge to a bar lying over it
-	stripB  = 250 // KiB sent in one request; X's own limit is 256
+	outline = 3  // the frame's outline, which xui draws round the picture
+	statusH = 21 // the status line's height
+	between = 2  // between the status line and the bar
+	overlap = 12 // from the picture's edge to a bar lying over it
 )
 
 // holdFocus is how long after opening the editor takes the keyboard back if
@@ -30,16 +28,11 @@ const holdFocus = 700 * time.Millisecond
 // It takes the keyboard by asking for the focus, not by grabbing it: a grab
 // this long would keep the screen from locking.
 type InPlace struct {
+	*display
 	ed                  *Editor
-	c                   *xgb.Conn
-	root                xproto.Window
-	depth               byte
-	screen, frame       image.Rectangle
+	frame               image.Rectangle
 	canvas, bar, status xproto.Window
 	pixmap              xproto.Pixmap // what the canvas shows, for repainting it
-	gc                  xproto.Gcontext
-	cursors             map[Command]xproto.Cursor // by tool; None is the rest
-	kb                  keyboard
 	lastFocus           xproto.Window
 	opened              time.Time
 
@@ -50,26 +43,16 @@ type InPlace struct {
 	drawnBar   barState
 }
 
-// barState is what the bar's look depends on.
-type barState struct {
-	tool, hover Command
-	colour      int
-	undo, redo  bool
-}
-
 // OpenInPlace puts ed's picture and the toolbar on screen, with the picture's
 // top left corner at at.
 func OpenInPlace(ed *Editor, at image.Point) (*InPlace, error) {
-	c, err := xgb.NewConn()
+	d, err := newDisplay()
 	if err != nil {
-		return nil, fmt.Errorf("connect to X: %w", err)
+		return nil, err
 	}
-	s := xproto.Setup(c).DefaultScreen(c)
-	p := &InPlace{ed: ed, c: c, root: s.Root, depth: s.RootDepth,
-		screen: image.Rect(0, 0, int(s.WidthInPixels), int(s.HeightInPixels)),
-		frame:  ed.Doc.Bounds().Add(at)}
+	p := &InPlace{display: d, ed: ed, frame: ed.Doc.Bounds().Add(at)}
 	if err := p.open(); err != nil {
-		c.Close()
+		d.c.Close()
 		return nil, err
 	}
 	return p, nil
@@ -82,13 +65,7 @@ func (p *InPlace) open() error {
 	if err := xproto.CreatePixmapChecked(c, p.depth, p.pixmap, xproto.Drawable(p.root), uint16(b.Dx()), uint16(b.Dy())).Check(); err != nil {
 		return err
 	}
-	p.gc, _ = xproto.NewGcontextId(c)
-	xproto.CreateGC(c, p.gc, xproto.Drawable(p.pixmap), 0, nil)
-	p.newCursors()
-	if err := p.readKeyboard(); err != nil {
-		return err
-	}
-	p.barAt, p.ed.Grip = placeBar(p.frame, p.screen)
+	p.barAt, p.ed.bar.grip = placeBar(p.frame, p.screen, p.ed.bar.window)
 	p.placeStatus()
 
 	const buttons = xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease
@@ -118,7 +95,7 @@ func (p *InPlace) open() error {
 func (p *InPlace) window(at image.Rectangle, bg, val uint32, events uint32) xproto.Window {
 	w, _ := xproto.NewWindowId(p.c)
 	xproto.CreateWindow(p.c, xproto.WindowClassCopyFromParent, w, p.root, int16(at.Min.X), int16(at.Min.Y), uint16(at.Dx()), uint16(at.Dy()), 0,
-		xproto.WindowClassInputOutput, xproto.Setup(p.c).DefaultScreen(p.c).RootVisual,
+		xproto.WindowClassInputOutput, p.visual,
 		bg|xproto.CwOverrideRedirect|xproto.CwEventMask, []uint32{val, 1, events})
 	return w
 }
@@ -126,41 +103,11 @@ func (p *InPlace) window(at image.Rectangle, bg, val uint32, events uint32) xpro
 // setType keeps compositors from adding a shadow or an animation, as
 // xui.setType does.
 func (p *InPlace) setType(ws ...xproto.Window) {
-	atom := func(name string) xproto.Atom {
-		if r, err := xproto.InternAtom(p.c, false, uint16(len(name)), name).Reply(); err == nil {
-			return r.Atom
-		}
-		return 0
-	}
 	b := make([]byte, 4)
-	xgb.Put32(b, uint32(atom("_NET_WM_WINDOW_TYPE_DND")))
+	xgb.Put32(b, uint32(p.atom("_NET_WM_WINDOW_TYPE_DND")))
 	for _, w := range ws {
-		xproto.ChangeProperty(p.c, xproto.PropModeReplace, w, atom("_NET_WM_WINDOW_TYPE"), xproto.AtomAtom, 32, 1, b)
+		xproto.ChangeProperty(p.c, xproto.PropModeReplace, w, p.atom("_NET_WM_WINDOW_TYPE"), xproto.AtomAtom, 32, 1, b)
 	}
-}
-
-func (p *InPlace) newCursors() {
-	f, _ := xproto.NewFontId(p.c)
-	xproto.OpenFont(p.c, f, uint16(len("cursor")), "cursor")
-	p.cursors = map[Command]xproto.Cursor{}
-	for tool, glyph := range map[Command]uint16{None: 34, ToolSelect: 68, ToolText: 152} { // crosshair, arrow, I-beam
-		id, _ := xproto.NewCursorId(p.c)
-		xproto.CreateGlyphCursor(p.c, id, f, f, glyph, glyph+1, 0, 0, 0, 0xffff, 0xffff, 0xffff)
-		p.cursors[tool] = id
-	}
-}
-
-func (p *InPlace) readKeyboard() error {
-	s := xproto.Setup(p.c)
-	m, err := xproto.GetKeyboardMapping(p.c, s.MinKeycode, byte(s.MaxKeycode-s.MinKeycode+1)).Reply()
-	if err != nil {
-		return err
-	}
-	p.kb = keyboard{min: byte(s.MinKeycode), per: int(m.KeysymsPerKeycode), syms: make([]uint32, len(m.Keysyms))}
-	for i, k := range m.Keysyms {
-		p.kb.syms[i] = uint32(k)
-	}
-	return nil
 }
 
 func (p *InPlace) focus() {
@@ -169,9 +116,9 @@ func (p *InPlace) focus() {
 
 // placeBar is where the toolbar goes for a frame: below it, above it (over the
 // status line), or with no room for either, over the bottom of the picture.
-// over is true for the last.
-func placeBar(frame, screen image.Rectangle) (at image.Rectangle, over bool) {
-	size := barSize(false)
+// over is true for the last. window is whether the bar has that button.
+func placeBar(frame, screen image.Rectangle, window bool) (at image.Rectangle, over bool) {
+	size := barSize(barKind{window: window})
 	x := max(screen.Min.X, min(frame.Min.X-outline, screen.Max.X-size.X))
 	if y := frame.Max.Y + 2*outline; y+size.Y <= screen.Max.Y {
 		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(size)}, false
@@ -179,7 +126,7 @@ func placeBar(frame, screen image.Rectangle) (at image.Rectangle, over bool) {
 	if y := frame.Min.Y - outline - statusH - between - size.Y; y >= screen.Min.Y {
 		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(size)}, false
 	}
-	size = barSize(true)
+	size = barSize(barKind{grip: true, window: window})
 	at = image.Rectangle{Max: size}.Add(image.Pt((frame.Min.X+frame.Max.X-size.X)/2, frame.Max.Y-overlap-size.Y))
 	return keepIn(at, screen), true
 }
@@ -192,7 +139,7 @@ func (p *InPlace) placeStatus() {
 	at := image.Pt(p.frame.Min.X-outline, p.frame.Min.Y-outline-statusH)
 	if at.Y < p.screen.Min.Y {
 		at = image.Pt(p.barAt.Min.X, p.barAt.Max.Y+between)
-		if p.ed.Grip || at.Y+statusH > p.screen.Max.Y {
+		if p.ed.bar.grip || at.Y+statusH > p.screen.Max.Y {
 			at.Y = p.barAt.Min.Y - between - statusH
 		}
 	}
@@ -316,14 +263,10 @@ func (p *InPlace) redraw() {
 		p.put(xproto.Drawable(p.pixmap), p.ed.View(), r)
 		p.show(r)
 	}
-	now := barState{p.ed.Tool, p.ed.hover, p.ed.Colour, p.ed.Doc.CanUndo(), p.ed.Doc.CanRedo()}
+	now := p.ed.barState()
 	if now != p.drawnBar {
 		if now.tool != p.drawnBar.tool {
-			cur, ok := p.cursors[now.tool]
-			if !ok {
-				cur = p.cursors[None]
-			}
-			xproto.ChangeWindowAttributes(p.c, p.canvas, xproto.CwCursor, []uint32{uint32(cur)})
+			xproto.ChangeWindowAttributes(p.c, p.canvas, xproto.CwCursor, []uint32{uint32(p.cursor(now.tool))})
 		}
 		p.drawnBar = now
 		img := p.ed.Bar()
@@ -335,22 +278,5 @@ func (p *InPlace) redraw() {
 		p.move(p.status, p.statusAt)
 		img := appdraw.Tag(s)
 		p.put(xproto.Drawable(p.status), img, img.Bounds())
-	}
-}
-
-// put copies r of img to the same place in d, in pieces small enough for X.
-func (p *InPlace) put(d xproto.Drawable, img *image.RGBA, r image.Rectangle) {
-	rows := max(1, stripB<<10/(r.Dx()*4))
-	for y := r.Min.Y; y < r.Max.Y; y += rows {
-		n := min(rows, r.Max.Y-y)
-		buf := make([]byte, 0, r.Dx()*n*4)
-		for j := y; j < y+n; j++ {
-			o := img.PixOffset(r.Min.X, j)
-			row := img.Pix[o : o+r.Dx()*4]
-			for i := 0; i < len(row); i += 4 {
-				buf = append(buf, row[i+2], row[i+1], row[i], 0xff)
-			}
-		}
-		xproto.PutImage(p.c, xproto.ImageFormatZPixmap, d, p.gc, uint16(r.Dx()), uint16(n), int16(r.Min.X), int16(y), 0, p.depth, buf)
 	}
 }

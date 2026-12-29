@@ -246,15 +246,15 @@ func TestRefreshShowsEverything(t *testing.T) {
 }
 
 func TestEveryButtonHasALabelAndAPlace(t *testing.T) {
-	for _, grip := range []bool{false, true} {
-		checkBar(t, grip)
+	for _, k := range []barKind{{}, {grip: true}, {window: true}, {grip: true, window: true}} {
+		checkBar(t, k)
 	}
 }
 
-func checkBar(t *testing.T, grip bool) {
+func checkBar(t *testing.T, k barKind) {
 	e := newTest()
-	e.Grip = grip
-	bs, _, size := layout(grip)
+	e.bar = k
+	bs, _, size := layout(e.bar)
 	for i, b := range bs {
 		if label(b.cmd) == "" {
 			t.Errorf("button %d has no label", i)

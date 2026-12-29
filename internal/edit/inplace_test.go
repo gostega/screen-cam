@@ -21,7 +21,7 @@ func TestPlaceBar(t *testing.T) {
 		{"whole screen", screen, true, false},
 		{"tall and narrow", image.Rect(5, 0, 60, 1080), true, false},
 	} {
-		at, over := placeBar(tt.frame, screen)
+		at, over := placeBar(tt.frame, screen, true)
 		if over != tt.over || !at.In(screen) {
 			t.Errorf("%s: the bar is at %v, over the picture: %v", tt.name, at, over)
 		}
@@ -31,8 +31,8 @@ func TestPlaceBar(t *testing.T) {
 		if !over && (at.Min.Y >= tt.frame.Max.Y) != tt.below {
 			t.Errorf("%s: the bar is at %v", tt.name, at)
 		}
-		p := &InPlace{ed: newTest(), screen: screen, frame: tt.frame, barAt: at}
-		p.ed.Grip = over
+		p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: tt.frame, barAt: at}
+		p.ed.bar.grip = over
 		p.placeStatus()
 		if !p.statusAt.In(screen) || p.statusAt.Overlaps(at) || !over && p.statusAt.Overlaps(tt.frame) {
 			t.Errorf("%s: the status line is at %v, the bar at %v", tt.name, p.statusAt, at)
