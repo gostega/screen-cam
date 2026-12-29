@@ -27,10 +27,12 @@ against codes shown on screen. Pure Go, X11 only.
 
 ## Layout
 
-- `main.go` — entry point: no arguments runs the tray app; `--no-tray`,
+- `main.go` — entry point: no arguments runs the tray app; an action such as
+  `select` goes to the one running; `--no-tray`,
   `follow`, `pattern`, `desktop-entry` for checks and install.
 - `internal/app` — the tray app: state, actions, tray menu, camera loop,
-  desktop glue (zenity, notifications, autostart, single-instance lock).
+  desktop glue (zenity, notifications, autostart, single-instance lock), and
+  `screen-cam <action>` sent to the running app (`control.go`).
 - `internal/xui` — global shortcuts, the outline, size tag, hint bar, the
   presets above the frame, the panel of shortcuts beside it, and drag handles
   (override-redirect windows, all outside the viewport).

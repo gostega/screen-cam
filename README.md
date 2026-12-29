@@ -93,6 +93,26 @@ to clipboard**. The frame then stays up until you press `Ctrl+Alt+X`, or
 Selecting an area never starts the camera. If the camera is on, it holds its
 last picture while you draw.
 
+### Use your desktop's own shortcuts, or a script
+
+While Screen Cam is running, `screen-cam` with an action does what that action's
+shortcut does:
+
+```sh
+screen-cam select        # draw the frame on the screen
+screen-cam screenshot    # take a screenshot of the frame
+screen-cam toggle        # start or stop the camera
+screen-cam preset 2      # switch to your second preset
+```
+
+The others are `bigger`, `smaller`, `aspect`, `pin`, `save` and `list`;
+`screen-cam --help` describes them all.
+
+To choose a key in your desktop's keyboard settings instead, add a custom
+shortcut there that runs one of these, with the full path if the desktop doesn't
+find it (`~/.local/bin/screen-cam`, written out). If it's the same key, first
+switch Screen Cam's own shortcut off by setting it to `""` in `config.json`.
+
 ### Settings
 
 Shortcuts and presets are plain JSON in `~/.config/screen-cam/`

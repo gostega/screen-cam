@@ -88,6 +88,27 @@ and the camera repeats its last picture for 50 ms after it goes. `TestPanelNever
 camera loop under picom and Muffin (`scripts/e2e.sh`); without the hiding it
 finds the panel in about a quarter of the pictures.
 
+## Actions from the command line (issue #18)
+
+`screen-cam <action>` does it in the app already running. The built-in
+shortcuts stay the default: the desktop can't own the scroll wheel or nine
+preset keys without a lot of setting up. This is for people who would rather
+map a key themselves, for scripts, and because a Wayland desktop doesn't let an
+app take keys (Wayland itself is still a non-goal).
+
+- **Every shortcut has a command**, under its `config.json` name, so no action
+  depends on the app holding a key. `TestActionsCoverTheShortcuts` keeps it so.
+- **A Unix socket beside the lock** in `$XDG_RUNTIME_DIR`, one line each way.
+  Not D-Bus: that needs a session bus, which a script or a console login may not
+  have. Only the same user is answered.
+- **App not running: an error, not a start.** Starting it takes the keys and
+  the camera device, more than someone pressing a screenshot key asked for.
+  With no terminal to print to, the error is a notification.
+- **"ok" means taken, not finished.** Selecting waits for the user, and a
+  screenshot reports its own result on the frame.
+- **`select` waits up to a second for the keyboard**, as it does for a menu: the
+  desktop holds it until the shortcut's key is let go.
+
 ## Session reports
 
 - 2026-11-17, M2 tray build (v0.1.0-rc1): https://claude.ai/artifact/D9cqzygop3HJEzCmLPNtBw

@@ -186,11 +186,7 @@ func setAutostart(on bool) error {
 // singleInstance takes a lock so a second copy (say, from autostart while
 // one is already running) exits instead of fighting over the shortcuts.
 func singleInstance() (release func(), err error) {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "screen-cam.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(runtimePath("screen-cam.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

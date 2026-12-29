@@ -97,6 +97,12 @@ func (a *App) Run(withTray bool) error {
 	go a.watchFiles()
 
 	a.startCamera()
+	if l, err := listen(runtimePath("screen-cam.sock")); err != nil {
+		fmt.Fprintln(os.Stderr, "screen-cam: commands from other launches are off:", err)
+	} else {
+		defer l.Close()
+		go serve(l, a.do)
+	}
 	if withTray {
 		runTray(a) // blocks on the main thread until Quit
 	} else {
