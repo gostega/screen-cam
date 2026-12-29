@@ -237,8 +237,7 @@ func Write(path string, data []byte) error {
 }
 
 // likeOld gives f the group and permissions of old, the file at path. If the
-// group can't be kept, whoever is in the new one gets no more than everybody
-// else.
+// group can't be kept, nobody gets more than they had.
 func likeOld(f *os.File, path string, old os.FileInfo) error {
 	mode := old.Mode().Perm()
 	was, ok1 := old.Sys().(*syscall.Stat_t)
@@ -248,8 +247,10 @@ func likeOld(f *os.File, path string, old os.FileInfo) error {
 	}
 	is, ok2 := now.Sys().(*syscall.Stat_t)
 	if ok1 && ok2 && was.Gid != is.Gid && f.Chown(-1, int(was.Gid)) != nil {
-		mode = mode&^0o070 | mode&0o007<<3
-		path = "" // the access list says what the old group may do
+		if hasACL(path) {
+			return errors.New("can't keep the file's group, which its access list needs")
+		}
+		mode = groupLost(mode)
 	}
 	// After the group, or the new one could read it meanwhile.
 	if err := copyACL(f, path); err != nil {
@@ -258,21 +259,33 @@ func likeOld(f *os.File, path string, old os.FileInfo) error {
 	return f.Chmod(mode)
 }
 
+// groupLost is mode for a file that is now in another group. The old group's
+// members count as everybody else and the new one's no longer do, so both get
+// only what both had.
+func groupLost(mode os.FileMode) os.FileMode {
+	both := mode >> 3 & mode & 0o007
+	return mode&^0o077 | both<<3 | both
+}
+
+const aclAttr = "system.posix_acl_access"
+
+// hasACL is whether the file at path has an access list, or might.
+func hasACL(path string) bool {
+	_, err := unix.Getxattr(path, aclAttr, nil)
+	return err != unix.ENODATA && err != unix.ENOTSUP
+}
+
 // copyACL gives f the access list of the file at path, or none if that has
-// none or path is empty. A new file can get one from its folder, naming people the old file
+// none. A new file can get one from its folder, naming people the old file
 // didn't let in.
 func copyACL(f *os.File, path string) error {
-	const attr = "system.posix_acl_access"
 	acl := make([]byte, 64<<10) // the most Linux allows
-	n, err := 0, error(unix.ENODATA)
-	if path != "" {
-		n, err = unix.Getxattr(path, attr, acl)
-	}
+	n, err := unix.Getxattr(path, aclAttr, acl)
 	if err == nil {
-		return unix.Fsetxattr(int(f.Fd()), attr, acl[:n], 0)
+		return unix.Fsetxattr(int(f.Fd()), aclAttr, acl[:n], 0)
 	}
 	if err == unix.ENODATA {
-		err = unix.Fremovexattr(int(f.Fd()), attr)
+		err = unix.Fremovexattr(int(f.Fd()), aclAttr)
 	}
 	if err == unix.ENODATA || err == unix.ENOTSUP {
 		return nil

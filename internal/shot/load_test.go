@@ -284,12 +284,23 @@ func TestWriteKeepsTheAccessList(t *testing.T) {
 		}
 	}
 	for _, p := range []string{plain, shared} {
+		if has := hasACL(p); has != (p == shared) {
+			t.Errorf("%s has an access list: %v", filepath.Base(p), has)
+		}
 		before := acl(p)
 		if err := Write(p, []byte("new")); err != nil {
 			t.Fatal(err)
 		}
 		if after := acl(p); after != before {
 			t.Errorf("%s had\n%sand now has\n%s", filepath.Base(p), before, after)
+		}
+	}
+}
+
+func TestGroupLost(t *testing.T) {
+	for mode, want := range map[os.FileMode]os.FileMode{0o664: 0o644, 0o640: 0o600, 0o604: 0o600, 0o644: 0o644, 0o600: 0o600, 0o666: 0o666} {
+		if got := groupLost(mode); got != want {
+			t.Errorf("%o became %o, want %o", mode, got, want)
 		}
 	}
 }
