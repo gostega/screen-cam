@@ -1075,10 +1075,10 @@ func TestMarkupOnFeed(t *testing.T) {
 	}
 }
 
-// failing is a camera that doesn't take pictures.
-type failing struct{}
+// failing is a camera that doesn't take pictures. It calls itself with each.
+type failing func()
 
-func (failing) Write([]byte) error { return errors.New("no") }
+func (f failing) Write([]byte) error { f(); return errors.New("no") }
 
 // A picture the camera didn't take isn't one a call has seen.
 func TestSentMeansDelivered(t *testing.T) {
@@ -1101,9 +1101,50 @@ func TestSentMeansDelivered(t *testing.T) {
 	a.mu.Lock()
 	a.sent = viewport.Rect{}
 	a.mu.Unlock()
-	a.runCamera(failing{}, x, make(chan struct{})) // returns at the first failure
+	asked := 0
+	a.runCamera(failing(func() {
+		asked++
+		if s := sent(); s.W > 0 {
+			t.Errorf("a picture counts as seen before the camera has it, at %v", s)
+		}
+	}), x, make(chan struct{})) // returns at the first failure
+	if asked != 1 {
+		t.Errorf("the camera was given %d pictures, not 1", asked)
+	}
 	if s := sent(); s.W > 0 {
 		t.Errorf("a picture that failed counts as seen, at %v", s)
+	}
+}
+
+// A timer from before the editor was opened must not cut short what the lamp
+// says, or the second in which the shortcut does nothing.
+func TestOldTimerAfterFeedOff(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	a.mu.Lock()
+	a.waiting, a.helping, a.live = false, false, false
+	a.hideSoonLocked() // two seconds
+	r := a.rect
+	a.mu.Unlock()
+	time.Sleep(1700 * time.Millisecond)
+	a.mu.Lock()
+	a.live, a.markup, a.annotating = true, true, true
+	a.mu.Unlock()
+	a.stopFeedIfUnsafe(r)
+	time.Sleep(500 * time.Millisecond) // the old timer's time has come
+	a.mu.Lock()
+	says := a.wentOff
+	a.wentOff = false // as if something had cleared it all the same
+	a.mu.Unlock()
+	if !says {
+		t.Error("the old timer took the lamp's sentence away")
+	}
+	a.toggle()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.live {
+		t.Error("the shortcut turned the feed back on within a second")
 	}
 }
 

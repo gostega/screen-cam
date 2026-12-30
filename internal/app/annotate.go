@@ -84,6 +84,10 @@ func (a *App) stopFeedIfUnsafe(r viewport.Rect) {
 	}
 	a.live, a.markup, a.sending, a.sent = false, false, viewport.Rect{}, viewport.Rect{}
 	a.wentOff, a.wentOffAt = true, time.Now()
+	if a.hideTimer != nil { // from before the editor; it would take the lamp's sentence away
+		a.hideTimer.Stop()
+		a.hideTimer = nil
+	}
 	debugf("feed off after annotating")
 	if !a.ui.LampFits(r) { // so it can't say so
 		go notify("Feed off", "Closing the editor turned the feed off, so that nothing you hid is uncovered.")

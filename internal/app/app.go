@@ -191,7 +191,7 @@ func (a *App) toggle() {
 		notify("Camera device unavailable", err.Error())
 		return
 	}
-	if a.wentOff && time.Since(a.wentOffAt) < tooSoon {
+	if time.Since(a.wentOffAt) < tooSoon { // whatever has cleared wentOff since
 		a.mu.Unlock()
 		debugf("toggle ignored: the feed has just gone off")
 		return
@@ -312,9 +312,14 @@ func (a *App) hideSoonLocked() {
 	if a.wentOff {
 		d = 4 * time.Second
 	}
-	a.hideTimer = time.AfterFunc(d, func() {
+	var t *time.Timer
+	t = time.AfterFunc(d, func() {
 		defer a.updatePanel()
 		a.mu.Lock()
+		if a.hideTimer != t { // it fired as something replaced it
+			a.mu.Unlock()
+			return
+		}
 		a.wentOff = false
 		// A drag or a new selection hides it when it ends instead.
 		if !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting && !a.annotating {
@@ -322,6 +327,7 @@ func (a *App) hideSoonLocked() {
 		}
 		a.mu.Unlock()
 	})
+	a.hideTimer = t
 }
 
 func (a *App) togglePin() {
