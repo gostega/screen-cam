@@ -56,6 +56,7 @@ type InPlace struct {
 
 	mu           sync.Mutex // for what other goroutines tell it
 	live, markup bool
+	steady       bool // the lamp mustn't blink
 	dark         bool // the dark half of the lamp's blink
 	disconnected bool
 }
@@ -75,7 +76,7 @@ func OpenInPlace(ed *Editor, at image.Point) (*InPlace, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &InPlace{display: d, ed: ed, frame: ed.Doc.Bounds().Add(at), live: ed.live, markup: ed.markup}
+	p := &InPlace{display: d, ed: ed, frame: ed.Doc.Bounds().Add(at), live: ed.live, markup: ed.markup, steady: ed.feed.Steady}
 	if err := p.open(); err != nil {
 		d.c.Close()
 		return nil, err
@@ -215,15 +216,15 @@ func (p *InPlace) placeStatus() {
 	p.statusAt = keepIn(image.Rect(left, below, left+w+8, below+statusH), p.screen)
 }
 
-// SetCamera says whether the camera is on, and whether it shows the marks. It
-// can be called from anywhere, at any time.
-func (p *InPlace) SetCamera(live, markup bool) {
+// SetCamera says whether the camera is on, whether it shows the marks, and
+// whether the lamp must stay lit. It can be called from anywhere, at any time.
+func (p *InPlace) SetCamera(live, markup, steady bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.live == live && p.markup == markup {
+	if p.live == live && p.markup == markup && p.steady == steady {
 		return
 	}
-	p.live, p.markup = live, markup
+	p.live, p.markup, p.steady = live, markup, steady
 	p.wake()
 }
 
@@ -247,7 +248,7 @@ func (p *InPlace) blink(stop <-chan struct{}) {
 		case <-t.C:
 		}
 		p.mu.Lock()
-		if appdraw.FeedNow(p.live, p.markup).Blinks() {
+		if !p.steady && appdraw.FeedNow(p.live, p.markup).Blinks() {
 			p.dark = !p.dark
 			p.wake()
 		}
@@ -273,9 +274,7 @@ func keepIn(r, screen image.Rectangle) image.Rectangle {
 // screen. It returns true if the user closed it by copying.
 func (p *InPlace) Run() (copied bool) {
 	stop := make(chan struct{})
-	if !p.ed.feed.Steady {
-		go p.blink(stop)
-	}
+	go p.blink(stop)
 	defer func() {
 		close(stop)
 		p.mu.Lock()
@@ -292,6 +291,7 @@ func (p *InPlace) Run() (copied bool) {
 		// can't get ahead of the drawing.
 		for ev != nil || err != nil {
 			p.handle(ev)
+			p.follow() // so the next press of a button knows what this one did
 			ev, err = p.c.PollForEvent()
 		}
 		if p.ed.Closed {
@@ -504,7 +504,7 @@ func (p *InPlace) redraw() {
 		p.put(xproto.Drawable(p.bar), img, img.Bounds())
 	}
 	p.mu.Lock()
-	dark := p.dark
+	dark := p.dark && !p.steady
 	p.mu.Unlock()
 	lamp := lampState{p.feed(), !dark || !p.feed().Blinks()}
 	moved := lamp.feed != p.drawnLamp.feed

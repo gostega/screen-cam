@@ -138,7 +138,7 @@ type Feed struct {
 	Toggle func() (msg string)
 	Markup func(on bool) (msg string)
 	Key    string // the shortcut for Toggle, or ""
-	Steady bool   // the lamp mustn't blink
+	Steady bool   // the lamp mustn't blink; SetCamera can change it
 }
 
 // OfferFeed puts the feed's two buttons on the bar. live is whether the camera

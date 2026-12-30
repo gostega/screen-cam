@@ -92,6 +92,19 @@ func (u *UI) layoutLamp(r viewport.Rect, on, raise bool) {
 	}
 }
 
+// LampFits reports whether there is room for the lamp above or below r.
+func (u *UI) LampFits(r viewport.Rect) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	gap := border
+	if u.pinned {
+		gap = handleS
+	}
+	w, h := draw.LampSize("")
+	_, _, ok := presetSpot(r, gap, 0, w, h, nil, u.screenW, u.screenH)
+	return ok
+}
+
 // blinkLamp is the timer: it runs for as long as there is a lamp to blink.
 func (u *UI) blinkLamp() {
 	u.mu.Lock()

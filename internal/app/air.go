@@ -102,12 +102,15 @@ func (a *App) setMarkup(on bool) string {
 	return "Paused. The call sees the off card"
 }
 
-// updateEditor tells an editor that is open in place about the camera.
+// updateEditor tells an editor that is open in place about the camera. Like
+// updatePanel, one that read the state first must not tell it last.
 func (a *App) updateEditor() {
+	a.editorMu.Lock()
+	defer a.editorMu.Unlock()
 	a.mu.Lock()
 	ed, live, on := a.inPlace, a.live, a.markup
 	a.mu.Unlock()
 	if ed != nil {
-		ed.SetCamera(live, on)
+		ed.SetCamera(live, on, a.steady.Load())
 	}
 }

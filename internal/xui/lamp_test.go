@@ -40,7 +40,7 @@ func TestAroundTheFrame(t *testing.T) {
 			u.SetPinned(pinned)
 			for _, tag := range []string{"", "360x640", "Screenshot copied to clipboard"} {
 				u.SetTag(tag)
-				for _, size := range []image.Point{{40, 40}, {130, 90}, {360, 640}, {640, 480}, {1200, 400}, {640, sh - 30}, {sw, sh}} {
+				for _, size := range []image.Point{{40, 40}, {130, 90}, {200, 580}, {360, 640}, {640, 480}, {1200, 400}, {640, sh - 30}, {sw, sh}} {
 					for _, x := range []int{0, 300, sw - size.X} {
 						for _, y := range []int{0, 12, 30, 50, 400, sh - size.Y - 30, sh - size.Y} {
 							if x < 0 || y < 0 || x+size.X > sw || y+size.Y > sh {
@@ -64,6 +64,12 @@ func TestAroundTheFrame(t *testing.T) {
 							}
 							u.mu.Unlock()
 							seen++
+							if h, ok := at["the hints"]; ok && h.Max.Y <= r.Y && h.Min.X < 0 {
+								t.Errorf("%q, pinned %v, tag %q, frame %v: the hints %v start off the screen", text, pinned, tag, r, h)
+							}
+							if _, ok := at["the lamp"]; ok != u.LampFits(r) {
+								t.Errorf("%q, pinned %v, frame %v: the lamp shows: %v, LampFits says otherwise", text, pinned, r, ok)
+							}
 							for a, ra := range at {
 								for b, rb := range at {
 									if a < b && ra.Overlaps(rb) {

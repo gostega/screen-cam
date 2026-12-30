@@ -86,6 +86,11 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			a.cameraFailed(err)
 			return
 		}
+		a.mu.Lock()
+		if a.sending == r { // else the camera has been off since
+			a.sent = r
+		}
+		a.mu.Unlock()
 	}
 }
 
@@ -112,7 +117,7 @@ func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	a.ui.Move(a.rect)
 	hold = a.ui.PanelSettling()
 	if !hold {
-		a.sent = a.rect
+		a.sending = a.rect
 	}
 	return a.rect, true, hold
 }

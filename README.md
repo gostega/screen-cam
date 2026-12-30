@@ -135,7 +135,7 @@ sits outside the frame, because the camera shows everything inside it.
 |---|---|
 | empty ring, **Feed off** | a card saying Screen Cam is off |
 | blinking red, **Live** | whatever is in the frame, as it happens |
-| amber, **Paused** | the last picture from before you started annotating |
+| amber, **Paused** | the last picture from before you started annotating, or the card if there isn't one |
 | blinking red, **Live. Markup showing.** | the still picture with your marks, as you draw them |
 
 Annotating never starts the feed by itself. The toolbar has two buttons for it

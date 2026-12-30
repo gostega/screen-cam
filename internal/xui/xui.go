@@ -538,7 +538,7 @@ func (u *UI) layoutHint(r viewport.Rect, on, raise bool) {
 		if y+h > u.screenH { // no room below
 			hs = fit(true)
 			w = draw.HintBarWidth(hs)
-			x, y = r.X+r.W+border-u.lampRoom(r, true)-w, r.Y-gap-h
+			x, y = max(r.X+r.W+border-u.lampRoom(r, true)-w, 0), r.Y-gap-h
 			if u.overLamp(x, y, w, h) {
 				y = u.lamp.box[1] - h
 			}

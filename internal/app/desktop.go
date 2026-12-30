@@ -59,6 +59,7 @@ func (a *App) readMotion() {
 	steady := err == nil && strings.TrimSpace(string(out)) == "false"
 	if a.steady.Swap(steady) != steady {
 		a.updatePanel()
+		a.updateEditor()
 	}
 }
 

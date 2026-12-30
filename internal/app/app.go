@@ -46,6 +46,7 @@ type App struct {
 	annotating   bool          // the frame is being marked up; the camera holds its picture
 	markup       bool          // the camera shows that with its marks, from air
 	air          onAir         // the picture being marked up, for the camera
+	sending      viewport.Rect // where the camera is taking a live picture
 	sent         viewport.Rect // where the camera's last live picture was, or empty since it was last started
 	wentOff      bool          // closing the editor turned the camera off; the lamp says so for a moment
 	wentOffAt    time.Time
@@ -58,7 +59,8 @@ type App struct {
 	helping      bool          // camera off, frame left up to show the shortcut list
 	hideTimer    *time.Timer   // takes a frame shown with the camera off away again
 
-	panelMu sync.Mutex // one updatePanel at a time; taken before mu
+	panelMu  sync.Mutex // one updatePanel at a time; taken before mu
+	editorMu sync.Mutex // the same for updateEditor
 
 	shotMu sync.Mutex // one screenshot at a time
 	askMu  sync.Mutex // held from taking a screenshot until a dialog has asked where to save it
@@ -164,7 +166,8 @@ func (a *App) startCamera() {
 
 func (a *App) cameraFailed(err error) {
 	a.mu.Lock()
-	a.live, a.helping, a.markup, a.sent, a.camErr = false, false, false, viewport.Rect{}, err
+	a.live, a.helping, a.markup, a.camErr = false, false, false, err
+	a.sending, a.sent = viewport.Rect{}, viewport.Rect{}
 	if !a.annotating {
 		a.ui.Hide()
 	}
@@ -197,7 +200,7 @@ func (a *App) toggle() {
 	live := a.live
 	// Started while annotating, a call sees the picture with its marks, and
 	// must never get it without them.
-	a.markup, a.sent = live && a.annotating, viewport.Rect{}
+	a.markup, a.sending, a.sent = live && a.annotating, viewport.Rect{}, viewport.Rect{}
 	if live && a.pinned && a.rect.W == 0 {
 		a.rect = viewport.CenteredOn(a.screenW/2, a.screenH/2, a.w, a.h, a.screenW, a.screenH)
 	}

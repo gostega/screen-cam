@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -952,6 +953,18 @@ func TestMarkupOnFeed(t *testing.T) {
 		t.Errorf("a call saw something that isn't a mark %d times", dark-dark0)
 	}
 
+	// ---- two quick presses are two presses ----
+	d.fake(xproto.MotionNotify, 0, markupButton.X, markupButton.Y)
+	for range 4 {
+		xtest.FakeInput(d.c, xproto.ButtonPress, 1, 0, d.root, 0, 0, 0)
+		xtest.FakeInput(d.c, xproto.ButtonRelease, 1, 0, d.root, 0, 0, 0)
+	}
+	d.c.Sync()
+	time.Sleep(2 * ticks)
+	if !boxOnCall() {
+		t.Error("four quick presses of the markup button left the markup off")
+	}
+
 	// ---- off, change something, on: never the picture from before ----
 	d.click(markupButton, 1)
 	d.wait("the marks to leave the call", w.plain) // it had seen this before
@@ -1062,6 +1075,38 @@ func TestMarkupOnFeed(t *testing.T) {
 	}
 }
 
+// failing is a camera that doesn't take pictures.
+type failing struct{}
+
+func (failing) Write([]byte) error { return errors.New("no") }
+
+// A picture the camera didn't take isn't one a call has seen.
+func TestSentMeansDelivered(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	x, err := capture.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	a.waiting, a.live = false, true
+	a.mu.Unlock()
+	w, stop := &callWatcher{}, make(chan struct{})
+	go a.runCamera(w, x, stop)
+	sent := func() viewport.Rect { a.mu.Lock(); defer a.mu.Unlock(); return a.sent }
+	d.wait("a picture to be delivered", func() bool { return sent() == a.rect })
+	close(stop)
+	time.Sleep(100 * time.Millisecond)
+	a.mu.Lock()
+	a.sent = viewport.Rect{}
+	a.mu.Unlock()
+	a.runCamera(failing{}, x, make(chan struct{})) // returns at the first failure
+	if s := sent(); s.W > 0 {
+		t.Errorf("a picture that failed counts as seen, at %v", s)
+	}
+}
+
 // An area drawn for the editor while live isn't what a call was looking at, so
 // closing the editor must not go live on it.
 func TestStopFeedIfUnsafe(t *testing.T) {
@@ -1086,7 +1131,11 @@ func TestStopFeedIfUnsafe(t *testing.T) {
 		{"off all along", false, false, false, viewport.Rect{}},
 	} {
 		a := &App{ui: ui, annotating: true, live: tt.live, markup: tt.markup, sent: tt.sent}
+		before := time.Now()
 		a.stopFeedIfUnsafe(r)
+		if a.wentOff && (a.wentOffAt.Before(before) || a.wentOffAt.After(time.Now())) {
+			t.Errorf("%s: it says it went off at %v", tt.name, a.wentOffAt)
+		}
 		if a.live != tt.stays || a.wentOff != (tt.live && !tt.stays) {
 			t.Errorf("%s: live %v, says so %v", tt.name, a.live, a.wentOff)
 		}
