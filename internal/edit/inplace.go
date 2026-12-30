@@ -271,6 +271,24 @@ func (l leftovers) shownIn(bgra []byte) bool {
 	return same*10 > l.n
 }
 
+// Aside takes the editor off the screen while f shows a dialog, which would
+// otherwise be behind it, then brings it back with the keyboard. Only from
+// something Run has called.
+func (p *InPlace) Aside(f func()) {
+	ws := []xproto.Window{p.canvas, p.bar, p.status}
+	for _, w := range ws {
+		xproto.UnmapWindow(p.c, w)
+	}
+	p.c.Sync()
+	f()
+	for _, w := range ws {
+		xproto.MapWindow(p.c, w)
+	}
+	p.opened = time.Now() // the closing dialog gives the keyboard to another window
+	p.focus()
+	p.c.Sync()
+}
+
 func (p *InPlace) handle(ev xgb.Event) {
 	switch e := ev.(type) {
 	case xproto.KeyPressEvent:

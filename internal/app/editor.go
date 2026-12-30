@@ -198,15 +198,15 @@ type picture struct {
 	saved  string // the file Ctrl+S made here, which it may write again
 }
 
-func (es *editors) screenshotDir() string {
-	dir, err := config.Dir()
-	c := config.Default()
-	if err == nil {
-		if have, err := config.LoadConfig(filepath.Join(dir, "config.json")); err == nil {
-			c = have
+// settings are read each time they are needed, because a window can be open
+// while they change.
+func (es *editors) settings() config.Config {
+	if dir, err := config.Dir(); err == nil {
+		if c, err := config.LoadConfig(filepath.Join(dir, "config.json")); err == nil {
+			return c
 		}
 	}
-	return shot.Dir(c.ScreenshotDir)
+	return config.Default()
 }
 
 // startDir is where to look for an image: beside source, or else in the
@@ -215,7 +215,7 @@ func (es *editors) startDir(source string) string {
 	if source != "" {
 		return filepath.Dir(source)
 	}
-	dir := es.screenshotDir()
+	dir := shot.Dir(es.settings().ScreenshotDir)
 	if s, err := os.Stat(dir); err != nil || !s.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
@@ -330,20 +330,7 @@ func (p *picture) do(c edit.Command, pic *image.RGBA) edit.Result {
 		path, err := p.save(pic)
 		return savedAs(path, err)
 	case edit.SaveAs:
-		start := filepath.Join(p.es.screenshotDir(), p.stem+".png")
-		if p.saved != "" {
-			start = p.saved
-		} else {
-			os.MkdirAll(filepath.Dir(start), 0o755) // so the dialog can open in it
-		}
-		path, ok, err := askSave(start)
-		if err != nil || !ok {
-			return savedAs("", err)
-		}
-		if err = p.write(path, pic); err == nil && !sameFile(path, p.source) {
-			p.saved = path // Ctrl+S goes on with this file, but never the original
-		}
-		return savedAs(path, err)
+		return savedAs(p.saveWhere(p.es.settings(), pic))
 	case edit.SaveOver:
 		_, ok, err := askReplace(p.source, "Save over it")
 		if err != nil || !ok {
@@ -367,28 +354,36 @@ func (p *picture) do(c edit.Command, pic *image.RGBA) edit.Result {
 }
 
 // save is Ctrl+S: a new file in the screenshot folder the first time, and the
-// same one after that.
+// same one after that. If the preferences ask where to save, it is Save as….
 func (p *picture) save(pic *image.RGBA) (string, error) {
+	c := p.es.settings()
+	if c.AskWhere || c.AsksWhere() && p.saved == "" {
+		return p.saveWhere(c, pic)
+	}
 	if p.saved != "" {
-		return p.saved, p.write(p.saved, pic)
+		return p.saved, writePicture(p.saved, pic)
 	}
 	png, err := shot.Encode(pic)
 	if err != nil {
 		return "", err
 	}
-	path, err := shot.SaveNew(png, p.es.screenshotDir(), p.stem)
+	path, err := shot.SaveNew(png, shot.Dir(c.ScreenshotDir), p.stem)
 	if err == nil {
 		p.saved = path
 	}
 	return path, err
 }
 
-func (p *picture) write(path string, pic *image.RGBA) error {
-	data, err := shot.EncodeFor(path, pic)
-	if err != nil {
-		return err
+func (p *picture) saveWhere(c config.Config, pic *image.RGBA) (string, error) {
+	start := filepath.Join(shot.Dir(c.ScreenshotDir), p.stem+".png")
+	if p.saved != "" {
+		start = p.saved
 	}
-	return shot.Write(path, data)
+	path, err := saveWhere(start, pic)
+	if err == nil && path != "" && !sameFile(path, p.source) {
+		p.saved = path // Ctrl+S goes on with this file, but never the original
+	}
+	return path, err
 }
 
 // savedAs is what to say after saving. No path and no error is a cancelled

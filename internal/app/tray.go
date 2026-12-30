@@ -23,6 +23,7 @@ type tray struct {
 	shot, openShots, shotsDir, hints      *systray.MenuItem
 	shotOnSelect, presetsBar, list        *systray.MenuItem
 	openImage, openClip, inWindow         *systray.MenuItem
+	askWhere, annotateShots               *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
 	save, editPresets, editShortcuts      *systray.MenuItem
 	bigger, smaller, aspect               *systray.MenuItem
@@ -89,7 +90,9 @@ func (a *App) buildTray() {
 	// Settings that persist sit in one submenu (M3 review P1, option B).
 	prefs := systray.AddMenuItem("Preferences", "")
 	t.shotsDir = prefs.AddSubMenuItem("Screenshot folder…", "")
+	t.askWhere = prefs.AddSubMenuItemCheckbox("Ask where to save each time", "", false)
 	t.shotOnSelect = prefs.AddSubMenuItemCheckbox("Copy selected area to clipboard", "", true)
+	t.annotateShots = prefs.AddSubMenuItemCheckbox("Annotate every screenshot", "", false)
 	t.inWindow = prefs.AddSubMenuItemCheckbox("Annotate in a window", "", false)
 	t.outline = prefs.AddSubMenuItemCheckbox("Show outline", "", true)
 	t.hints = prefs.AddSubMenuItemCheckbox("Show shortcut hints", "", true)
@@ -130,6 +133,10 @@ func (a *App) trayClicks() {
 			a.openEditor(nil)
 		case <-t.openClip.ClickedCh:
 			a.openEditor(nil, "--clipboard")
+		case <-t.askWhere.ClickedCh:
+			a.setAskWhere(!t.askWhere.Checked())
+		case <-t.annotateShots.ClickedCh:
+			a.setAnnotateShots(!t.annotateShots.Checked())
 		case <-t.inWindow.ClickedCh:
 			a.setAnnotateInWindow(!t.inWindow.Checked())
 		case <-t.openShots.ClickedCh:
@@ -209,7 +216,7 @@ func (a *App) updateTray() {
 	outlineOn, hintsOn := a.conf.ShowOutline, a.conf.ShowHints
 	presetsOn, listOn := a.conf.ShowPresets, a.conf.ShowList
 	shotsDir, shotOnSelect := a.conf.ScreenshotDir, a.conf.ScreenshotOnSelect
-	inWindow := a.conf.AnnotateInWindow
+	inWindow, annotateShots, askWhere := a.conf.AnnotateInWindow, a.conf.AnnotateShots, a.conf.AskWhere
 	aspect := viewport.Aspects[viewport.AspectIndex(viewport.Rect{W: w, H: h})]
 	a.mu.Unlock()
 
@@ -270,6 +277,8 @@ func (a *App) updateTray() {
 	setChecked(t.list, listOn)
 	setChecked(t.shotOnSelect, shotOnSelect)
 	setChecked(t.inWindow, inWindow)
+	setChecked(t.annotateShots, annotateShots)
+	setChecked(t.askWhere, askWhere)
 	setChecked(t.login, autostartEnabled())
 	t.setTitle(t.version, fmt.Sprintf("screen-cam %s · %s", a.Version, a.cfg().Device))
 

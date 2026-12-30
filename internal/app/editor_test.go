@@ -79,7 +79,7 @@ func newDesk(t *testing.T) *desk {
 	// zenity writes what it was asked to a file, and answers from another.
 	bin := filepath.Join(d.dir, "bin")
 	os.MkdirAll(bin, 0o755)
-	os.WriteFile(filepath.Join(bin, "zenity"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+d.dir+"/asked'\nsleep 0.3\n[ -f '"+d.dir+"/answer' ] || exit 1\ncat '"+d.dir+"/answer'\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "zenity"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+d.dir+"/asked'\nsleep 0.3\nwhile [ -f '"+d.dir+"/hold' ]; do sleep 0.05; done\n[ -f '"+d.dir+"/answer' ] || exit 1\ncat '"+d.dir+"/answer'\n"), 0o755)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(d.dir, "config"))
 	os.MkdirAll(filepath.Join(d.dir, "config", "screen-cam"), 0o755)
@@ -469,10 +469,10 @@ func TestEditorCommand(t *testing.T) {
 	d.look("big")
 }
 
-// TestAnnotateMovesToAWindow goes from the frame to a window, by the button
-// on the bar with marks and their undo kept, and then by the preference.
-func TestAnnotateMovesToAWindow(t *testing.T) {
-	d := newDesk(t)
+// app is the tray app without its tray, showing a pinned 640x480 frame at
+// 700,400 on a grey backdrop.
+func (d *desk) app() (*App, xproto.Window) {
+	d.t.Helper()
 	s := xproto.Setup(d.c).DefaultScreen(d.c)
 	back, _ := xproto.NewWindowId(d.c)
 	xproto.CreateWindow(d.c, s.RootDepth, back, s.Root, 0, 0, s.WidthInPixels, s.HeightInPixels, 0,
@@ -484,9 +484,8 @@ func TestAnnotateMovesToAWindow(t *testing.T) {
 		rect: viewport.Rect{X: 700, Y: 400, W: 640, H: 480}, configPath: filepath.Join(d.dir, "config", "screen-cam", "config.json")}
 	var err error
 	if a.ui, err = xui.New(xui.Events{Shortcut: a.onShortcut, Selected: a.onSelected}); err != nil {
-		t.Fatal(err)
+		d.t.Fatal(err)
 	}
-	defer a.ui.Close()
 	a.screenW, a.screenH = a.ui.ScreenSize()
 	a.ui.SetOutline(true)
 	a.ui.SetPinned(true)
@@ -494,6 +493,15 @@ func TestAnnotateMovesToAWindow(t *testing.T) {
 	go a.ui.Run()
 	a.ui.Move(a.rect)
 	a.refresh()
+	return a, back
+}
+
+// TestAnnotateMovesToAWindow goes from the frame to a window, by the button
+// on the bar with marks and their undo kept, and then by the preference.
+func TestAnnotateMovesToAWindow(t *testing.T) {
+	d := newDesk(t)
+	a, back := d.app()
+	defer a.ui.Close()
 	time.Sleep(300 * time.Millisecond)
 
 	d.key(kCtrl, kAlt, 'e')
@@ -606,5 +614,179 @@ func TestDialogs(t *testing.T) {
 			syscall.Kill(n, syscall.SIGTERM)
 			<-done
 		}
+	}
+}
+
+// TestSavingPreferences is "Ask where to save each time" and "Annotate every
+// screenshot", alone and together.
+func TestSavingPreferences(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	a.conf.ScreenshotDir = filepath.Join(d.dir, "shots")
+	time.Sleep(300 * time.Millisecond)
+	shots := func() int { m, _ := filepath.Glob(filepath.Join(d.dir, "shots", "*")); return len(m) }
+	set := func(f func(c *config.Config)) {
+		a.mu.Lock()
+		f(&a.conf)
+		a.mu.Unlock()
+	}
+	hold := filepath.Join(d.dir, "hold")
+	idle := func() { // as if the frame had just been drawn and were waiting
+		a.mu.Lock()
+		a.waiting = true
+		a.mu.Unlock()
+		a.ui.Move(a.rect)
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	// ---- annotate every screenshot, in place: the unmarked file comes first ----
+	a.setAnnotateShots(true)
+	if c, err := config.LoadConfig(a.configPath); err != nil || !c.AnnotateShots {
+		t.Errorf("the preference wasn't kept: %v", err)
+	}
+	d.key(kCtrl, kAlt, 'x')
+	d.wait("the editor", func() bool { return a.busy() && shots() == 1 })
+	time.Sleep(700 * time.Millisecond)
+	d.look("after-shot")
+	first, _ := filepath.Glob(filepath.Join(d.dir, "shots", "*.png"))
+	d.key('b')
+	d.drag(image.Pt(800, 450), image.Pt(1000, 600))
+	drawn := time.Now()
+	d.wait("the box on screen", func() bool { return reddish(d.pixel(image.Pt(900, 450))) })
+	t.Logf("the box took %v to show", time.Since(drawn).Round(time.Millisecond))
+	if p := d.pasted(); p == nil || reddish(at(p, 200, 50)) {
+		t.Error("the unmarked picture isn't on the clipboard")
+	}
+	if c := at(d.file("shots/"+filepath.Base(first[0])), 200, 50); c.R != 0xe0 || c.G != 0xe0 {
+		t.Errorf("the first file isn't the plain picture: %v", c)
+	}
+
+	// ---- ask where to save, in place: the picture makes way for the dialog ----
+	set(func(c *config.Config) { c.AskWhere = true })
+	os.WriteFile(hold, nil, 0o644)
+	d.answer(filepath.Join(d.dir, "chosen.jpg"))
+	d.key(kCtrl, 's')
+	d.wait("the dialog", func() bool { return strings.Contains(d.asked(), "--save") })
+	if !strings.Contains(d.asked(), "--filename="+filepath.Join(d.dir, "shots", "screen-cam_")) {
+		t.Errorf("it asked %q", d.asked())
+	}
+	d.wait("the picture to make way", func() bool { return !reddish(d.pixel(image.Pt(900, 450))) })
+	d.look("asking")
+	os.Remove(hold)
+	d.wait("the chosen file", func() bool { _, err := os.Stat(filepath.Join(d.dir, "chosen.jpg")); return err == nil })
+	time.Sleep(300 * time.Millisecond)
+	if c := at(d.file("chosen.jpg"), 200, 50); !reddish(c) {
+		t.Errorf("the box isn't in the chosen file: %v", c)
+	}
+	d.wait("the picture to come back", func() bool { return reddish(d.pixel(image.Pt(900, 450))) })
+	d.look("saved")
+	d.key(0xff1b) // saved, so one is enough; and the keyboard came back
+	d.wait("Esc to close", func() bool { return !a.busy() })
+	if n := shots(); n != 1 {
+		t.Errorf("%d files in the screenshot folder", n)
+	}
+
+	// ---- cancelled: nothing is saved, and the marks still count as unsaved ----
+	idle()
+	d.key(kCtrl, kAlt, 'e')
+	d.wait("the editor", a.busy)
+	time.Sleep(700 * time.Millisecond)
+	d.key('b')
+	d.drag(image.Pt(800, 450), image.Pt(1000, 600))
+	d.answer("")
+	d.key(kCtrl, 's')
+	d.wait("the dialog", func() bool { return d.asked() != "" })
+	time.Sleep(600 * time.Millisecond)
+	d.key(0xff1b)
+	time.Sleep(200 * time.Millisecond)
+	if !a.busy() {
+		t.Error("cancelling the dialog counted as saving")
+	}
+	d.key(0xff1b)
+	d.wait("Esc to close", func() bool { return !a.busy() })
+
+	// ---- both: Ctrl+Alt+X asks about the plain picture, then opens the editor ----
+	idle()
+	d.answer(filepath.Join(d.dir, "plain.png"))
+	d.key(kCtrl, kAlt, 'x')
+	d.wait("the plain file", func() bool { _, err := os.Stat(filepath.Join(d.dir, "plain.png")); return err == nil })
+	d.wait("the editor", a.busy)
+	time.Sleep(900 * time.Millisecond)
+	d.key(0xff1b)
+	d.wait("Esc to close", func() bool { return !a.busy() })
+
+	// ---- only asking: no editor; cancelling keeps the copy; no folder also asks ----
+	set(func(c *config.Config) { c.AnnotateShots, c.AskWhere, c.ScreenshotDir = false, false, "" })
+	idle()
+	d.answer("")
+	os.WriteFile(hold, nil, 0o644)
+	d.key(kCtrl, kAlt, 'x')
+	d.wait("the dialog", func() bool { return strings.Contains(d.asked(), "--save") })
+	os.Remove(filepath.Join(d.dir, "asked"))
+	d.key(kCtrl, kAlt, 'x') // as holding the key down does
+	time.Sleep(300 * time.Millisecond)
+	os.Remove(hold)
+	time.Sleep(700 * time.Millisecond)
+	if d.asked() != "" {
+		t.Error("a second dialog opened")
+	}
+	if a.busy() {
+		t.Error("the editor opened")
+	}
+	if p := d.pasted(); p == nil || p.Bounds().Dx() != 640 {
+		t.Error("the screenshot wasn't copied")
+	}
+
+	// ---- an area drawn with Ctrl+Shift+Space opens the editor, and saves nothing ----
+	set(func(c *config.Config) { c.AnnotateShots, c.ScreenshotDir = true, filepath.Join(d.dir, "shots") })
+	time.Sleep(2500 * time.Millisecond) // the frame goes by itself
+	d.key(kCtrl, kShift, ' ')
+	d.wait("the crosshair", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.selecting })
+	time.Sleep(200 * time.Millisecond)
+	d.drag(image.Pt(300, 300), image.Pt(599, 499))
+	d.wait("the editor", a.busy)
+	d.wait("the area on the clipboard", func() bool { p := d.pasted(); return p != nil && p.Bounds().Dx() == 300 })
+	time.Sleep(500 * time.Millisecond)
+	d.key(0xff1b)
+	d.wait("Esc to close", func() bool { return !a.busy() })
+	if n := shots(); n != 1 {
+		t.Errorf("%d files in the screenshot folder", n)
+	}
+
+	// ---- and in a window ----
+	set(func(c *config.Config) { c.AnnotateInWindow = true })
+	idle()
+	d.key(kCtrl, kAlt, 'x')
+	d.wait("a window", func() bool { return len(d.editors()) == 1 && !a.busy() })
+	if n := shots(); n != 2 {
+		t.Errorf("%d files in the screenshot folder", n)
+	}
+}
+
+// TestWindowAsksWhere is Ctrl+S in a window with "Ask where to save each time".
+func TestWindowAsksWhere(t *testing.T) {
+	d := newDesk(t)
+	os.WriteFile(filepath.Join(d.dir, "config", "screen-cam", "config.json"), []byte(`{"screenshot_dir":"`+d.dir+`/shots","ask_where_to_save":true}`), 0o644)
+	data, _ := shot.Encode(page(600, 400))
+	os.WriteFile(filepath.Join(d.dir, "plan.png"), data, 0o644)
+	cmd := exec.Command(self, "edit", filepath.Join(d.dir, "plan.png"))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	w := d.window("plan.png - Screen Cam")
+	d.fake(xproto.MotionNotify, 0, w.Min.X+300, w.Min.Y+300)
+	time.Sleep(300 * time.Millisecond)
+	for _, name := range []string{"one.png", "two.png"} { // each time
+		d.answer(filepath.Join(d.dir, name))
+		d.key(kCtrl, 's')
+		d.window(name + " - Screen Cam")
+	}
+	if q := d.asked(); !strings.Contains(q, "one.png") {
+		t.Errorf("the second time it suggested %q", q)
+	}
+	if _, err := os.Stat(filepath.Join(d.dir, "shots")); err == nil {
+		t.Error("asking made the screenshot folder")
 	}
 }

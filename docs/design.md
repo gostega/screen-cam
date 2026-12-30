@@ -165,6 +165,18 @@ Choices made while building:
   it in one step, so a full disk can't leave half a photo. Transparent parts of an
   opened image are white, because marks need something to be drawn on; saving that
   over the original would lose them, so it is off for those images.
+- **"Annotate every screenshot" follows "Copy selected area".** With that off,
+  drawing an area only places the frame, so the editor waits for the screenshot
+  shortcut.
+- **The unmarked file comes first**, even when asking where to save: Ctrl+Alt+X
+  asks about the plain picture, then opens the editor. Cancelling that dialog
+  skips the file, not the editor. The editor shows the same picture as the file;
+  it isn't captured again.
+- **The in-place editor leaves the screen while it asks where to save.** Its
+  windows are above everything, a dialog included.
+- **An empty `screenshot_dir` also asks.** Until now it meant the default folder.
+- **One save dialog at a time.** Holding the shortcut down would open a pile of
+  them, and the clipboard should keep the picture being saved.
 - **Installing must not take over as the image viewer.** On a desktop that names
   no default, the newest entry can become it, so `install.sh` puts back what
   opened each type before.
