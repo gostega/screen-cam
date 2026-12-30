@@ -113,7 +113,24 @@ func listRows(c config.Config, presets []config.Preset, active int, live, pinned
 	return rows
 }
 
-// updatePanel refreshes the presets above the frame and the list beside it.
+// lampLocked is the lamp above the frame and what it says. While the frame is
+// annotated the editor has its own. Called with a.mu held.
+func (a *App) lampLocked() (draw.Feed, string) {
+	switch {
+	case a.live && a.conf.ShowLamp:
+		return draw.FeedLive, draw.FeedLive.String()
+	case !a.live && a.wentOff:
+		says := draw.FeedOff.String()
+		if k := a.conf.Shortcuts.Toggle; k != "" {
+			says += " | " + k + " to go live"
+		}
+		return draw.FeedOff, says
+	}
+	return draw.NoFeed, ""
+}
+
+// updatePanel refreshes the lamp and the presets above the frame and the list
+// beside it.
 // It runs on several goroutines, and one that read the state first must not
 // show it last.
 func (a *App) updatePanel() {
@@ -124,7 +141,9 @@ func (a *App) updatePanel() {
 	defer a.panelMu.Unlock()
 	a.mu.Lock()
 	c, presets, active, live, pinned, drawn := a.conf, a.presets, a.active, a.live, a.pinned, a.drawn
+	feed, says := a.lampLocked()
 	a.mu.Unlock()
+	a.ui.SetLamp(feed, says, a.steady.Load())
 	held, items := presetItems(c, presets)
 	a.ui.SetPresets(held, items, c.ShowPresets && !drawn)
 	var list []draw.Row

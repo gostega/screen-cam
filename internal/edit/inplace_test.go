@@ -21,8 +21,13 @@ func TestPlaceBar(t *testing.T) {
 		{"at the bottom", image.Rect(400, 600, 1040, 1077), false, false},
 		{"whole screen", screen, true, false},
 		{"tall and narrow", image.Rect(5, 0, 60, 1080), true, false},
+		{"at the top", image.Rect(400, 5, 1040, 700), false, true},
+		{"narrow, at the top", image.Rect(400, 5, 460, 700), false, true},
+		{"narrow", image.Rect(400, 100, 460, 700), false, true},
+		{"nearly the whole screen", image.Rect(0, 0, 1920, 1030), false, true},
+		{"narrow, at the bottom", image.Rect(1000, 600, 1060, 1077), false, false},
 	} {
-		at, over := placeBar(tt.frame, screen, true)
+		at, over := placeBar(tt.frame, screen, barKind{feed: true, window: true})
 		if over != tt.over || !at.In(screen) {
 			t.Errorf("%s: the bar is at %v, over the picture: %v", tt.name, at, over)
 		}
@@ -34,26 +39,42 @@ func TestPlaceBar(t *testing.T) {
 		}
 		p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: tt.frame, barAt: at}
 		p.ed.bar.grip = over
-		p.placeStatus()
-		if !p.statusAt.In(screen) || p.statusAt.Overlaps(at) || !over && p.statusAt.Overlaps(tt.frame) {
-			t.Errorf("%s: the status line is at %v, the bar at %v", tt.name, p.statusAt, at)
+		tight := tt.name == "nearly the whole screen" // room for the bar and no more
+		for _, s := range []struct{ live, markup bool }{{false, false}, {true, false}, {true, true}} {
+			p.ed.live, p.ed.markup = s.live, s.markup
+			for _, msg := range []string{"", "Stop the feed (Ctrl+Alt+C)", "Marks not copied. Esc again discards them, Ctrl+C copies"} {
+				p.ed.Say(msg)
+				p.placeLamp()
+				p.placeStatus()
+				if !p.statusAt.In(screen) || p.statusAt.Overlaps(at) || !over && !tight && p.statusAt.Overlaps(tt.frame) {
+					t.Errorf("%s, %q: the status line is at %v, the bar at %v", tt.name, msg, p.statusAt, at)
+				}
+				if !p.lampAt.In(screen) || p.lampAt.Overlaps(at) || p.lampAt.Overlaps(p.statusAt) || !over && !tight && p.lampAt.Overlaps(tt.frame) {
+					t.Errorf("%s, %q: the lamp %v is at %v, the status line at %v, the bar at %v", tt.name, msg, p.feed(), p.lampAt, p.statusAt, at)
+				}
+			}
 		}
 	}
 }
 
-// A bar with a grip can be dragged anywhere, and the status line must not
-// cover it there.
-func TestStatusKeepsOffADraggedBar(t *testing.T) {
+// A bar with a grip can be dragged anywhere, and the status line and the lamp
+// must not cover it there.
+func TestLampAndStatusKeepOffADraggedBar(t *testing.T) {
 	screen := image.Rect(0, 0, 1920, 1080)
 	p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: image.Rect(0, 30, 1920, 1080)}
 	p.ed.bar.grip = true
-	size := barSize(barKind{grip: true})
+	p.ed.live, p.ed.markup = true, true // the longest lamp
+	size := barSize(barKind{grip: true, feed: true, window: true})
 	for y := 0; y <= 1080-size.Y; y += 5 {
 		for _, x := range []int{0, 700, 1920 - size.X} {
 			p.barAt = image.Rectangle{Max: size}.Add(image.Pt(x, y))
+			p.placeLamp()
 			p.placeStatus()
 			if p.statusAt.Overlaps(p.barAt) || !p.statusAt.In(screen) {
 				t.Fatalf("the bar is at %v and the status line at %v", p.barAt, p.statusAt)
+			}
+			if p.lampAt.Overlaps(p.barAt) || p.lampAt.Overlaps(p.statusAt) || !p.lampAt.In(screen) {
+				t.Fatalf("the bar is at %v, the status line at %v and the lamp at %v", p.barAt, p.statusAt, p.lampAt)
 			}
 		}
 	}

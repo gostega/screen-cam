@@ -38,6 +38,8 @@ const (
 	Save
 	CopyClose
 	Close
+	ToggleFeed
+	ToggleMarkup
 	ToWindow
 
 	// The rest are only for a window, which handles them itself.
@@ -79,6 +81,13 @@ type Editor struct {
 
 	bar      barKind
 	toWindow func() (msg string, ok bool)
+
+	// What a call sees. air is nil unless it is seeing the marks.
+	feed         Feed
+	live, markup bool
+	air          *image.RGBA
+	airFresh     bool // nothing has been drawn into air yet
+
 	selected int // index of a mark, or -1
 	drag     *drag
 	typing   *typing
@@ -118,10 +127,48 @@ func (e *Editor) OfferWindow(to func() (msg string, ok bool)) {
 	e.toWindow, e.bar.window = to, to != nil
 }
 
+// Feed is how the editor works what a call sees.
+type Feed struct {
+	// Show gets the picture with its marks, without the dashes and the cursor,
+	// each time a part of it has changed, and nil when it must no longer be
+	// shown.
+	Show func(pic *image.RGBA, changed image.Rectangle)
+	// Toggle turns the camera on or off, and Markup has it show the marks or
+	// not. Both return what to tell the user.
+	Toggle func() (msg string)
+	Markup func(on bool) (msg string)
+	Key    string // the shortcut for Toggle, or ""
+	Steady bool   // the lamp mustn't blink
+}
+
+// OfferFeed puts the feed's two buttons on the bar. live is whether the camera
+// is on, and markup whether it shows the marks.
+func (e *Editor) OfferFeed(f Feed, live, markup bool) {
+	e.feed, e.bar.feed = f, true
+	e.camera(live, markup)
+}
+
+// camera follows the camera going on and off, and whether it shows the marks.
+func (e *Editor) camera(live, markup bool) {
+	if e.feed.Show == nil {
+		return
+	}
+	e.live, e.markup = live, markup
+	switch show := live && markup; {
+	case show && e.air == nil:
+		e.air, e.airFresh = image.NewRGBA(e.Doc.Bounds()), true
+	case !show && e.air != nil:
+		// Forgotten, not kept for next time: by then it can be missing a
+		// pixelation.
+		e.air = nil
+		e.feed.Show(nil, image.Rectangle{})
+	}
+}
+
 // note is what the user should be told now, or "".
 func (e *Editor) note() string {
 	if e.msg == "" && e.hover != None {
-		return label(e.hover)
+		return e.label(e.hover)
 	}
 	return e.msg
 }
@@ -160,6 +207,18 @@ func (e *Editor) Do(c Command) {
 	case ToWindow:
 		if e.toWindow != nil {
 			e.msg, e.Closed = e.toWindow()
+		}
+	case ToggleFeed:
+		if e.feed.Toggle != nil {
+			e.msg = e.feed.Toggle()
+		}
+	case ToggleMarkup:
+		switch {
+		case e.feed.Markup == nil:
+		case !e.live:
+			e.msg = "Start the feed first. It starts with your marks showing"
+		default:
+			e.msg = e.feed.Markup(!e.markup)
 		}
 	case Colour0, Colour1, Colour2, Colour3:
 		e.Colour = int(c - Colour0)
@@ -375,6 +434,7 @@ func (e *Editor) Refresh() image.Rectangle {
 	var dirty image.Rectangle
 	if e.fresh {
 		dirty, e.fresh = e.view.Bounds(), false
+		e.updateAir(items, dirty)
 	} else {
 		for i := range max(len(items), len(e.shown)) {
 			if i < len(items) && i < len(e.shown) && items[i] == e.shown[i] {
@@ -387,6 +447,7 @@ func (e *Editor) Refresh() image.Rectangle {
 				dirty = dirty.Union(e.shown[i].Paints())
 			}
 		}
+		e.updateAir(items, dirty)
 		if sel != e.shownSel || cur != e.shownCur {
 			dirty = dirty.Union(sel).Union(e.shownSel).Union(cur).Union(e.shownCur)
 		}
@@ -401,6 +462,21 @@ func (e *Editor) Refresh() image.Rectangle {
 	dashes(dst, sel)
 	fill(dst, cur, color.RGBA{0x1b, 0x1f, 0x1d, 0xff})
 	return dirty
+}
+
+// updateAir redraws what changed of what the call sees.
+func (e *Editor) updateAir(items []markup.Item, changed image.Rectangle) {
+	if e.air == nil {
+		return
+	}
+	if e.airFresh {
+		changed, e.airFresh = e.air.Bounds(), false
+	}
+	if changed = changed.Intersect(e.air.Bounds()); changed.Empty() {
+		return
+	}
+	e.Doc.Render(e.air.SubImage(changed).(*image.RGBA), items)
+	e.feed.Show(e.air, changed)
 }
 
 // dashes draws a dashed line just inside r, black and white so that it shows

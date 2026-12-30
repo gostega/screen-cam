@@ -10,12 +10,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/gostega/screen-cam/internal/capture"
 	"github.com/gostega/screen-cam/internal/clipboard"
 	"github.com/gostega/screen-cam/internal/config"
+	"github.com/gostega/screen-cam/internal/edit"
 	"github.com/gostega/screen-cam/internal/v4l2"
 	"github.com/gostega/screen-cam/internal/viewport"
 	"github.com/gostega/screen-cam/internal/xui"
@@ -40,14 +42,21 @@ type App struct {
 	tagTimer *time.Timer
 	badHints string // unknown names in "hints", last reported
 
-	selecting    bool        // an area is being drawn; the camera holds its picture
-	annotating   bool        // the frame is being marked up; the camera holds its picture
-	grabMu       sync.Mutex  // held while the camera decides on a picture and takes it
-	annotateNext bool        // what is being selected is to be annotated
-	drawn        bool        // the frame is an area the user drew: no presets above it
-	waiting      bool        // camera off, frame left up until the screenshot key
-	helping      bool        // camera off, frame left up to show the shortcut list
-	hideTimer    *time.Timer // takes a frame shown with the camera off away again
+	selecting    bool          // an area is being drawn; the camera holds its picture
+	annotating   bool          // the frame is being marked up; the camera holds its picture
+	markup       bool          // the camera shows that with its marks, from air
+	air          onAir         // the picture being marked up, for the camera
+	sent         viewport.Rect // where the camera's last live picture was, or empty since it was last started
+	wentOff      bool          // closing the editor turned the camera off; the lamp says so for a moment
+	wentOffAt    time.Time
+	steady       atomic.Bool   // the lamp mustn't blink
+	inPlace      *edit.InPlace // the editor doing it, if it is in place
+	grabMu       sync.Mutex    // held while the camera decides on a picture and takes it
+	annotateNext bool          // what is being selected is to be annotated
+	drawn        bool          // the frame is an area the user drew: no presets above it
+	waiting      bool          // camera off, frame left up until the screenshot key
+	helping      bool          // camera off, frame left up to show the shortcut list
+	hideTimer    *time.Timer   // takes a frame shown with the camera off away again
 
 	panelMu sync.Mutex // one updatePanel at a time; taken before mu
 
@@ -103,6 +112,7 @@ func (a *App) Run(withTray bool) error {
 	go a.ui.Run()
 	go a.watchFiles()
 
+	go a.readMotion()
 	a.startCamera()
 	if l, err := listen(runtimePath("screen-cam.sock")); err != nil {
 		fmt.Fprintln(os.Stderr, "screen-cam: commands from other launches are off:", err)
@@ -154,14 +164,21 @@ func (a *App) startCamera() {
 
 func (a *App) cameraFailed(err error) {
 	a.mu.Lock()
-	a.live, a.helping, a.camErr = false, false, err
+	a.live, a.helping, a.markup, a.sent, a.camErr = false, false, false, viewport.Rect{}, err
+	if !a.annotating {
+		a.ui.Hide()
+	}
 	a.mu.Unlock()
-	a.ui.Hide()
 	notify("Screen Cam stopped", err.Error())
 	a.refresh()
 }
 
 // ---- actions (tray items and shortcuts share these) ----------------------
+
+// tooSoon is how long after closing the editor has turned the camera off its
+// shortcut does nothing. A press that soon is from someone who thinks it is
+// still on, and wants it off.
+const tooSoon = time.Second
 
 func (a *App) toggle() {
 	a.mu.Lock()
@@ -171,8 +188,16 @@ func (a *App) toggle() {
 		notify("Camera device unavailable", err.Error())
 		return
 	}
-	a.live, a.waiting, a.helping = !a.live, false, false
+	if a.wentOff && time.Since(a.wentOffAt) < tooSoon {
+		a.mu.Unlock()
+		debugf("toggle ignored: the feed has just gone off")
+		return
+	}
+	a.live, a.waiting, a.helping, a.wentOff = !a.live, false, false, false
 	live := a.live
+	// Started while annotating, a call sees the picture with its marks, and
+	// must never get it without them.
+	a.markup, a.sent = live && a.annotating, viewport.Rect{}
 	if live && a.pinned && a.rect.W == 0 {
 		a.rect = viewport.CenteredOn(a.screenW/2, a.screenH/2, a.w, a.h, a.screenW, a.screenH)
 	}
@@ -181,6 +206,7 @@ func (a *App) toggle() {
 	}
 	a.mu.Unlock()
 	a.refresh()
+	go a.readMotion()
 }
 
 // busy reports whether the frame is being annotated, when nothing may move or
@@ -202,6 +228,7 @@ func (a *App) selectPreset(i int) {
 	a.resizePinnedLocked()
 	startLive := !a.live && a.camErr == nil // a preset key also starts the camera
 	a.live = a.live || startLive
+	a.wentOff = false
 	a.waiting, a.helping = a.waiting && !a.live, a.helping && !a.live
 	a.mu.Unlock()
 	a.showTag(p.Label())
@@ -269,7 +296,8 @@ func (a *App) applyRectLocked(r viewport.Rect) {
 }
 
 // hideSoonLocked takes the frame off screen in two seconds if the camera is
-// off, unless it is waiting for the screenshot shortcut or showing the list.
+// off, unless it is waiting for the screenshot shortcut or showing the list. It
+// takes four if there is a sentence on the lamp to read.
 func (a *App) hideSoonLocked() {
 	if a.live || a.waiting || a.helping {
 		return
@@ -277,8 +305,14 @@ func (a *App) hideSoonLocked() {
 	if a.hideTimer != nil {
 		a.hideTimer.Stop()
 	}
-	a.hideTimer = time.AfterFunc(2*time.Second, func() {
+	d := 2 * time.Second
+	if a.wentOff {
+		d = 4 * time.Second
+	}
+	a.hideTimer = time.AfterFunc(d, func() {
+		defer a.updatePanel()
 		a.mu.Lock()
+		a.wentOff = false
 		// A drag or a new selection hides it when it ends instead.
 		if !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting && !a.annotating {
 			a.ui.Hide()
@@ -320,6 +354,15 @@ func (a *App) setOutline(on bool) {
 	if err := config.SaveConfig(a.configPath, c); err != nil {
 		notify("Could not save the outline setting", err.Error())
 	}
+	a.refresh()
+}
+
+func (a *App) setLampShown(on bool) {
+	a.mu.Lock()
+	a.conf.ShowLamp = on
+	c := a.conf
+	a.mu.Unlock()
+	a.saveConfig(c, "Could not save the lamp setting")
 	a.refresh()
 }
 

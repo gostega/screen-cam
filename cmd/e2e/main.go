@@ -258,6 +258,9 @@ func screenPix(x, y int) [3]int {
 	return [3]int{int(img.Data[2]), int(img.Data[1]), int(img.Data[0])}
 }
 
+// The live lamp's width, and where the bars beside it end.
+const lampW, besideLamp = 61, 61 + 8
+
 var hintBG = [3]int{0x22, 0x2a, 0x2e}
 
 // waitLog waits for a log line, after the first `from` lines, containing s.
@@ -472,8 +475,8 @@ func main() {
 	// Near the bottom of the screen it goes above, right-aligned.
 	motion(1000, 1400) // rect clamps to 680,960 640x480
 	time.Sleep(300 * time.Millisecond)
-	check("hint bar flips above the frame at the screen edge", screenPix(1318, 945) == hintBG,
-		fmt.Sprintf("above-right=%v", screenPix(1318, 945)))
+	check("hint bar flips above the frame at the screen edge, beside the lamp", screenPix(1323-besideLamp-2, 938) == hintBG && screenPix(1323-lampW-4, 938) != hintBG && screenPix(1323-2, 938) == hintBG,
+		fmt.Sprintf("beside=%v gap=%v lamp=%v", screenPix(1323-besideLamp-2, 938), screenPix(1323-lampW-4, 938), screenPix(1323-2, 938)))
 	motion(1800, 900)
 	time.Sleep(300 * time.Millisecond)
 
@@ -497,13 +500,24 @@ func main() {
 	time.Sleep(1500 * time.Millisecond)
 	check("show_hints true brings it back", screenPix(1479, 1144) == hintBG, fmt.Sprint(screenPix(1479, 1144)))
 
-	// The presets above the frame, in the tag's red with their right edges
-	// level. The frame is 1480,660 640x480; three presets make 456 pixels.
+	// The presets above the frame, in the tag's red, beside the lamp at its right
+	// edge. The frame is 1480,660 640x480; three presets make 456 pixels.
 	red := [3]int{0xff, 0x4a, 0x3a}
 	const right, barY = 1480 + 640 + border, 660 - border - 21
-	barAt := func(right, y int) bool { return screenPix(right-2, y+2) == red && screenPix(right-456+1, y+2) == red }
+	barAt := func(right, y int) bool {
+		right -= besideLamp
+		return screenPix(right-2, y+2) == red && screenPix(right-456+1, y+2) == red
+	}
 	time.Sleep(2 * time.Second) // the tag goes
-	check("presets above the frame, right edges level", barAt(right, barY) && screenPix(right-456-2, barY+2) != red && screenPix(right+1, barY+2) != red, "")
+	check("presets above the frame, beside the lamp", barAt(right, barY) && screenPix(right-besideLamp-456-2, barY+2) != red && screenPix(right-besideLamp+1, barY+2) != red, "")
+	lampAt := func() bool { return screenPix(right-2, barY+2) == hintBG && screenPix(right-lampW+1, barY+2) == hintBG }
+	var lit, unlit bool
+	for range 16 {
+		p := screenPix(right-lampW+12, barY+10)
+		lit, unlit = lit || p == [3]int{0xff, 0x3b, 0x2b}, unlit || p == [3]int{0x5d, 0x2a, 0x26}
+		time.Sleep(80 * time.Millisecond)
+	}
+	check("the live lamp is outside the frame and blinks", lampAt() && lit && unlit, fmt.Sprint(lampAt(), lit, unlit))
 	motion(1700, 900)
 	time.Sleep(100 * time.Millisecond)
 	check("they stay up while the frame moves", barAt(right-100, barY), "")

@@ -23,7 +23,7 @@ type tray struct {
 	shot, openShots, shotsDir, hints      *systray.MenuItem
 	shotOnSelect, presetsBar, list        *systray.MenuItem
 	openImage, openClip, inWindow         *systray.MenuItem
-	askWhere, annotateShots               *systray.MenuItem
+	askWhere, annotateShots, lamp         *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
 	save, editPresets, editShortcuts      *systray.MenuItem
 	bigger, smaller, aspect               *systray.MenuItem
@@ -95,6 +95,7 @@ func (a *App) buildTray() {
 	t.annotateShots = prefs.AddSubMenuItemCheckbox("Annotate every screenshot", "", false)
 	t.inWindow = prefs.AddSubMenuItemCheckbox("Annotate in a window", "", false)
 	t.outline = prefs.AddSubMenuItemCheckbox("Show outline", "", true)
+	t.lamp = prefs.AddSubMenuItemCheckbox("Show live lamp", "", true)
 	t.hints = prefs.AddSubMenuItemCheckbox("Show shortcut hints", "", true)
 	t.presetsBar = prefs.AddSubMenuItemCheckbox("Show presets above the frame", "", true)
 	t.list = prefs.AddSubMenuItemCheckbox("Show shortcut list", "", false)
@@ -169,6 +170,8 @@ func (a *App) trayClicks() {
 			a.togglePin()
 		case <-t.outline.ClickedCh:
 			a.setOutline(!t.outline.Checked())
+		case <-t.lamp.ClickedCh:
+			a.setLampShown(!t.lamp.Checked())
 		case <-t.login.ClickedCh:
 			a.setAutostart(!t.login.Checked())
 		case <-t.quit.ClickedCh:
@@ -191,6 +194,7 @@ func (a *App) refresh() {
 	a.logState()
 	a.updateHints()
 	a.updatePanel()
+	a.updateEditor()
 	select {
 	case a.trayDirty <- struct{}{}:
 	default: // an update is already due, and will read the latest state
@@ -217,6 +221,7 @@ func (a *App) updateTray() {
 	presetsOn, listOn := a.conf.ShowPresets, a.conf.ShowList
 	shotsDir, shotOnSelect := a.conf.ScreenshotDir, a.conf.ScreenshotOnSelect
 	inWindow, annotateShots, askWhere := a.conf.AnnotateInWindow, a.conf.AnnotateShots, a.conf.AskWhere
+	lampOn := a.conf.ShowLamp
 	aspect := viewport.Aspects[viewport.AspectIndex(viewport.Rect{W: w, H: h})]
 	a.mu.Unlock()
 
@@ -271,6 +276,7 @@ func (a *App) updateTray() {
 	t.setTitle(t.follow, hint("Follow mouse", sc.Pin+" pins"))
 	setChecked(t.follow, !pinned)
 	setChecked(t.outline, outlineOn)
+	setChecked(t.lamp, lampOn)
 	setChecked(t.hints, hintsOn)
 	setChecked(t.presetsBar, presetsOn)
 	t.setTitle(t.list, hint("Show shortcut list", sc.List))

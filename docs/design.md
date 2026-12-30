@@ -133,7 +133,7 @@ editor. everything looks and feels good and natural."*
   own markup on a frozen picture.
 
 Built as four pull requests: the tools and the in-place editor; the window and
-opening images; the saving preferences; markup on the camera.
+opening images; the saving preferences; what a call sees (§The live feed).
 
 Choices made while building:
 
@@ -177,6 +177,13 @@ Choices made while building:
 - **An empty `screenshot_dir` also asks.** Until now it meant the default folder.
 - **One save dialog at a time.** Holding the shortcut down would open a pile of
   them, and the clipboard should keep the picture being saved.
+- **The call sees the picture and the marks, and nothing else.** The editor draws
+  that separately from what is on screen, which also has dashes round a selected
+  mark and a text cursor.
+- **Switching markup off forgets the camera's copy.** Otherwise switching it on
+  again could show, for a moment, something pixelated in between.
+- **The feed's buttons are for the in-place editor.** A window doesn't freeze the
+  frame, so the camera goes on showing whatever is there.
 - **Installing must not take over as the image viewer.** On a desktop that names
   no default, the newest entry can become it, so `install.sh` puts back what
   opened each type before.
@@ -197,6 +204,50 @@ Settled by the maintainer beforehand, 2026-12-30:
   the "overlays" non-goal in `spec.md`, which A8 asked about.
 - **Later, issue #22:** other styles and colours for the number circles. The
   first version has the dark circle only.
+
+## The live feed (issue #13)
+
+Proposal v1, 2026-12-30: https://claude.ai/artifact/KfdAkYuABEJQMkQvDZiYuT
+(F1–F8). **Verdict: all accepted, 2026-12-30.** It replaces a first version with
+one camera button and a remembered preference. Trying that, the maintainer took
+the button for the camera's own switch, and found that something prepared with
+the feed on could not be hidden first: *"this is an area that can be very
+embarrassing if someone shares on camera something they didn't expect to"*.
+
+- **The rule behind the rest: once something may have been hidden, a call never
+  sees that place without it, unless it was already looking at it.**
+  `TestMarkupOnFeed` counts the pictures that break it.
+- **F1, the lamp is outside the frame**, always. While live, the camera shows the
+  screen itself, so a lamp inside would be on the call. It goes above, or below if
+  there is no room. While annotating with no room for either, it lies over the
+  picture, which a call gets separately. A live frame that fills the screen has
+  no lamp, only the tray icon.
+- **F2, "Live", not "Recording"**, *"which implies something being saved
+  somewhere"*. And "Live. Markup showing.", because "Live: markup" reads as if the
+  markup is what's live.
+- **F3, two buttons**, one for the feed and one for the markup, always there.
+- **F4, markup is not remembered.** It is on when the feed starts while
+  annotating, and off when annotating starts while live.
+- **F5, no earlier picture means the off card**, not the unmarked picture.
+- **F6, closing by any route turns the feed off if the call could see the
+  marks.** Only paused, it goes back to live. The review said so without
+  exception. Building it showed two cases where a call has never seen the place:
+  the feed was started while annotating and the markup then switched off, or the
+  area was drawn while live. Those turn the feed off as well.
+- **F7, the lamp has its own preference** (`show_lamp`), so hiding the outline
+  doesn't also hide that the camera is live.
+- **On a narrow frame the size label moves up a row** to make way for the lamp.
+- **The shortcut does nothing for a second after closing has turned the feed
+  off.** Someone who presses Esc and then Ctrl+Alt+C to be sure would otherwise
+  go live.
+- **The lamp stays lit if the desktop has animations switched off.**
+- **F8, sharing as a window** is issue #35. Tested in Chromium on a virtual
+  screen: a shared window stays live when covered and freezes when minimised.
+- **No mirror button.** Call apps mirror only your own preview, so flipping the
+  picture here would show everyone else a mirror image.
+
+Like the presets, the lamp can reach the camera picture for a moment when the
+frame moves up (issue #17).
 
 ## Session reports
 

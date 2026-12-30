@@ -120,6 +120,9 @@ func (u *UI) layoutPanel(r viewport.Rect, on, raise bool) {
 		if u.presets.shown {
 			others = append(others, u.presets.box)
 		}
+		if u.lamp.shown {
+			others = append(others, u.lamp.box)
+		}
 		x, y, p.left, visible = panelSpot(r, gap, w, h, others, p.left, u.screenW, u.screenH)
 	}
 	if !visible {

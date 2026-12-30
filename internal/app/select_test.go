@@ -96,8 +96,8 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 	a.ui.Move(a.rect)
 	a.refresh()
 
-	// The bar ends level with the frame's right edge, above the handles. The
-	// tag starts at the left and is shorter than any frame here.
+	// The bar ends beside the lamp at the frame's right edge, above the handles.
+	// The tag starts at the left and is shorter than any frame here.
 	onScreen := func() bool {
 		t.Helper()
 		// A round trip on the overlay's own connection: x could otherwise
@@ -106,7 +106,7 @@ func TestNoPresetsOnADrawnFrame(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := a.ui.Shown()
-		img, err := x.Grab(x.Root(), r.X+r.W-2, r.Y-60, 1, 40)
+		img, err := x.Grab(x.Root(), r.X+r.W-68, r.Y-60, 1, 40)
 		if err != nil {
 			t.Fatal(err)
 		}

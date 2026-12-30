@@ -48,6 +48,20 @@ func (a *App) logState() {
 		a.live, a.pinned, a.w, a.h, a.rect.X, a.rect.Y, a.rect.W, a.rect.H, a.active, len(a.presets), a.conf.ShowOutline, a.conf.ShowList)
 }
 
+// readMotion looks up whether the desktop asks for no animations, in which case
+// the lamp stays lit. Without gsettings it blinks.
+func (a *App) readMotion() {
+	schema := "org.gnome.desktop.interface"
+	if strings.Contains(os.Getenv("XDG_CURRENT_DESKTOP"), "Cinnamon") {
+		schema = "org.cinnamon.desktop.interface"
+	}
+	out, err := exec.Command("gsettings", "get", schema, "enable-animations").Output()
+	steady := err == nil && strings.TrimSpace(string(out)) == "false"
+	if a.steady.Swap(steady) != steady {
+		a.updatePanel()
+	}
+}
+
 // zenity shows a dialog. ok is false when the user cancels it.
 func zenity(args ...string) (answer string, ok bool, err error) {
 	cmd := exec.Command("zenity", args...)

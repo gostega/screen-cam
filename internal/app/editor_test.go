@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -308,9 +309,7 @@ func TestEditorWindow(t *testing.T) {
 	// ---- draw, and Ctrl+S twice ----
 	d.key('b')
 	d.drag(on(100, 100), on(300, 250))
-	if c := d.pixel(on(200, 100)); !reddish(c) {
-		t.Errorf("the box isn't on screen: %v", c)
-	}
+	d.wait("the box on screen", func() bool { return reddish(d.pixel(on(200, 100))) })
 	d.window("plan.jpg (not saved) - Screen Cam")
 	d.key(kCtrl, 's')
 	d.window("plan_marked.png - Screen Cam")
@@ -496,6 +495,13 @@ func (d *desk) app() (*App, xproto.Window) {
 	return a, back
 }
 
+// The buttons on the bar under app's frame, 6 below it.
+var (
+	feedButton   = image.Pt(697+493, 886+20)
+	markupButton = image.Pt(697+527, 886+20)
+	toWindow     = image.Pt(697+568, 886+20)
+)
+
 // TestAnnotateMovesToAWindow goes from the frame to a window, by the button
 // on the bar with marks and their undo kept, and then by the preference.
 func TestAnnotateMovesToAWindow(t *testing.T) {
@@ -512,9 +518,7 @@ func TestAnnotateMovesToAWindow(t *testing.T) {
 	d.key('n')
 	d.click(image.Pt(1200, 500), 1)
 	d.look("inplace")
-	// The bar is 6 under the frame, and the button is the first after redo.
-	bar := image.Pt(697, 886)
-	d.click(bar.Add(image.Pt(494, 20)), 1)
+	d.click(toWindow, 1)
 	d.wait("a window", func() bool { return len(d.editors()) == 1 })
 	d.wait("the editor on the frame to go", func() bool { return !a.busy() })
 	xproto.UnmapWindow(d.c, back) // it is over everything
@@ -788,5 +792,303 @@ func TestWindowAsksWhere(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(d.dir, "shots")); err == nil {
 		t.Error("asking made the screenshot folder")
+	}
+}
+
+// callWatcher stands in for the camera. It keeps the last picture a call would
+// see, and counts those with a mark in them, those with something dark, and
+// those of the bare screen: nothing hidden, and not the off card.
+type callWatcher struct {
+	mu                 sync.Mutex
+	last               []byte
+	marked, dark, bare int
+}
+
+// plain is whether the last picture was the grey test screen and nothing else.
+// It leaves out the edges, where Muffin puts the outline's shadow.
+func (w *callWatcher) plain() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.last == nil {
+		return false
+	}
+	for y := 40; y < OutH-40; y += 8 {
+		for x := 200; x < 1080; x += 8 {
+			if l := w.last[y*OutW+x]; l < 190 || l > 225 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (w *callWatcher) Write(b []byte) error {
+	marked, dark := 0, 0
+	for y := 4; y < OutH-4; y += 2 {
+		for x := 170; x < 1110; x += 2 {
+			if b[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 160 {
+				marked++
+			}
+			if b[y*OutW+x] < 60 {
+				dark++
+			}
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.last = append(w.last[:0], b...)
+	if marked > 20 {
+		w.marked++
+	}
+	if dark > 20 {
+		w.dark++
+	}
+	if marked <= 20 && dark <= 20 {
+		w.bare++
+	}
+	return nil
+}
+
+func (w *callWatcher) bares() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.bare
+}
+
+// off is whether a call sees the off card.
+func (w *callWatcher) off() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last != nil && w.last[20*OutW+20] < 60 && w.last[(OutH-20)*OutW+OutW/2] < 60
+}
+
+func (w *callWatcher) counts() (marked, dark int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.marked, w.dark
+}
+
+// red is whether a call sees red at x, y of a 640x480 frame.
+func (w *callWatcher) red(x, y int) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.last == nil {
+		return false
+	}
+	x, y = 160+x*3/2, y*3/2
+	return w.last[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 160
+}
+
+// luma is how light x, y of the frame is on a call.
+func (w *callWatcher) luma(x, y int) byte {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last[y*3/2*OutW+160+x*3/2]
+}
+
+// TestMarkupOnFeed is what a call sees while the frame is annotated, and as the
+// editor closes. The rule it holds the app to: once something has been hidden, a
+// call never sees that place without it, unless it was looking at it before.
+func TestMarkupOnFeed(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	a.mu.Lock()
+	a.waiting, a.live = false, true
+	a.mu.Unlock()
+	camX, err := capture.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, stop := &callWatcher{}, make(chan struct{})
+	go a.runCamera(w, camX, stop)
+	defer func() { close(stop); time.Sleep(50 * time.Millisecond) }()
+	// Windows from an earlier test may be there until a compositor draws ours.
+	d.wait("the camera to see the grey screen", w.plain)
+	const ticks = 200 * time.Millisecond // several camera pictures
+	live := func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.live }
+	open := func() {
+		t.Helper()
+		d.key(kCtrl, kAlt, 'e')
+		d.wait("the editor", a.busy)
+		d.wait("the bar", func() bool { return d.pixel(image.Pt(1380, 890)) == color.RGBA{0x22, 0x2a, 0x2e, 0xff} })
+		time.Sleep(700 * time.Millisecond)
+	}
+	box := func() {
+		d.key('b')
+		d.drag(image.Pt(800, 450), image.Pt(1000, 600))
+	}
+	boxOnCall := func() bool { return w.red(200, 50) }
+	esc := func() {
+		t.Helper()
+		d.key(0xff1b)
+		time.Sleep(100 * time.Millisecond)
+		d.key(0xff1b)
+		d.wait("Esc to close", func() bool { return !a.busy() })
+	}
+
+	// ---- annotating starts while live: the call sees none of it ----
+	m0, dark0 := w.counts()
+	open()
+	d.look("paused")
+	box()
+	time.Sleep(ticks)
+	if m, dark := w.counts(); m > m0 || dark > dark0 {
+		t.Errorf("before the button was pressed, a call saw the marks %d times and the toolbar %d", m-m0, dark-dark0)
+	}
+
+	// ---- markup on: the marks as they are drawn, and nothing else ----
+	d.click(markupButton, 1)
+	d.wait("the box on the call", boxOnCall)
+	d.look("markup")
+	d.fake(xproto.MotionNotify, 0, 1050, 700) // half way through drawing one
+	d.fake(xproto.ButtonPress, 1, 0, 0)
+	d.fake(xproto.MotionNotify, 0, 1150, 750)
+	d.fake(xproto.MotionNotify, 0, 1200, 800)
+	d.wait("the half-drawn box on the call", func() bool { return w.red(420, 300) })
+	d.fake(xproto.ButtonRelease, 1, 0, 0)
+	time.Sleep(ticks)
+	if _, dark := w.counts(); dark > dark0 { // the dashes round it are partly black
+		t.Errorf("a call saw something that isn't a mark %d times", dark-dark0)
+	}
+
+	// ---- off, change something, on: never the picture from before ----
+	d.click(markupButton, 1)
+	d.wait("the marks to leave the call", w.plain) // it had seen this before
+	d.key(kCtrl, 'z')
+	d.key(kCtrl, 'z')
+	time.Sleep(ticks)
+	before, _ := w.counts()
+	d.click(markupButton, 1)
+	time.Sleep(2 * ticks)
+	if after, _ := w.counts(); after != before {
+		t.Errorf("switching it on showed %d pictures with marks that had been taken away", after-before)
+	}
+
+	// ---- the feed off and on: marks at once, and never without them ----
+	box()
+	d.wait("the box on the call", boxOnCall)
+	d.key(kCtrl, kAlt, 'c')
+	d.wait("the off card", w.off)
+	d.look("feed-off")
+	bare := w.bares()
+	d.click(feedButton, 1)
+	d.wait("the box on the call", boxOnCall)
+	d.click(markupButton, 1)
+	d.wait("the off card, as there is no earlier picture", w.off)
+	d.look("paused-with-nothing-earlier")
+
+	// ---- closing from there: a call has never seen it bare, so not now ----
+	esc()
+	time.Sleep(3 * ticks)
+	if live() || !w.off() {
+		t.Error("closing went live on something a call had only seen marked")
+	}
+	d.look("closed")
+	if n := w.bares() - bare; n > 0 {
+		t.Errorf("a call saw it without its marks %d times", n)
+	}
+
+	// ---- someone making sure it is off must not turn it on ----
+	a.mu.Lock()
+	a.wentOffAt = time.Now()
+	a.mu.Unlock()
+	d.key(kCtrl, kAlt, 'c')
+	time.Sleep(ticks)
+	if live() {
+		t.Error("the shortcut straight after closing went live")
+	}
+	time.Sleep(tooSoon)
+	d.key(kCtrl, kAlt, 'c')
+	d.wait("the live picture", w.plain)
+	d.look("live")
+
+	// ---- prepared first, with the feed off ----
+	d.key(kCtrl, kAlt, 'c')
+	d.wait("the off card", w.off)
+	a.mu.Lock()
+	a.waiting = true // so there is a frame to annotate
+	a.mu.Unlock()
+	a.ui.Move(a.rect)
+	open()
+	box()
+	bare = w.bares()
+	d.click(feedButton, 1)
+	d.wait("the box on the call", boxOnCall)
+	d.key(0xff0d) // copies and closes
+	d.wait("Enter to close", func() bool { return !a.busy() })
+	d.wait("the off card", w.off)
+	time.Sleep(3 * ticks)
+	if n := w.bares() - bare; n > 0 || live() {
+		t.Errorf("prepared, shown and closed: a call saw it without its marks %d times; still live: %v", n, live())
+	}
+	d.wait("the frame to go by itself", func() bool { return a.ui.Shown().W == 0 })
+
+	// ---- moved to a window with the marks on the call: off as well ----
+	d.key(kCtrl, kAlt, 'c')
+	d.wait("the live picture", w.plain)
+	open()
+	box()
+	d.click(markupButton, 1)
+	d.wait("the box on the call", boxOnCall)
+	bare = w.bares()
+	d.click(toWindow, 1)
+	d.wait("the editor on the frame to go", func() bool { return !a.busy() })
+	d.wait("the off card", w.off)
+	if n := w.bares() - bare; n > 0 || live() {
+		t.Errorf("moved to a window: a call saw it without its marks %d times; still live: %v", n, live())
+	}
+
+	// ---- only paused: closing goes back to live, and never shows the marks ----
+	time.Sleep(tooSoon)
+	d.key(kCtrl, kAlt, 'c')
+	d.wait("a plain picture", w.plain)
+	m, _ := w.counts()
+	for range 4 {
+		open()
+		box()
+		d.wait("the box on screen", func() bool { return reddish(d.pixel(image.Pt(900, 450))) })
+		esc()
+		time.Sleep(ticks)
+		if !live() {
+			t.Fatal("closing while paused turned the feed off")
+		}
+	}
+	if now, _ := w.counts(); now != m {
+		t.Errorf("only paused, a call saw marks %d times as the editor closed", now-m)
+	}
+	if l := w.luma(320, 240); l < 180 {
+		t.Errorf("the live picture is %d, not grey", l)
+	}
+}
+
+// An area drawn for the editor while live isn't what a call was looking at, so
+// closing the editor must not go live on it.
+func TestStopFeedIfUnsafe(t *testing.T) {
+	r, other := viewport.Rect{X: 10, Y: 100, W: 200, H: 100}, viewport.Rect{X: 500, Y: 100, W: 200, H: 100}
+	if d := os.Getenv("SCREEN_CAM_TEST_DISPLAY"); d == "" || d != os.Getenv("DISPLAY") {
+		t.Skip("needs SCREEN_CAM_TEST_DISPLAY=$DISPLAY on a throwaway display")
+	}
+	ui, err := xui.New(xui.Events{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ui.Close()
+	for _, tt := range []struct {
+		name                string
+		live, markup, stays bool
+		sent                viewport.Rect
+	}{
+		{"paused", true, false, true, r},
+		{"the call sees the marks", true, true, false, r},
+		{"started while annotating, then paused", true, false, false, viewport.Rect{}},
+		{"the call was looking somewhere else", true, false, false, other},
+		{"off all along", false, false, false, viewport.Rect{}},
+	} {
+		a := &App{ui: ui, annotating: true, live: tt.live, markup: tt.markup, sent: tt.sent}
+		a.stopFeedIfUnsafe(r)
+		if a.live != tt.stays || a.wentOff != (tt.live && !tt.stays) {
+			t.Errorf("%s: live %v, says so %v", tt.name, a.live, a.wentOff)
+		}
 	}
 }

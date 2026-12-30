@@ -246,7 +246,7 @@ func TestRefreshShowsEverything(t *testing.T) {
 }
 
 func TestEveryButtonHasALabelAndAPlace(t *testing.T) {
-	for _, k := range []barKind{{}, {grip: true}, {window: true}, {grip: true, window: true}} {
+	for _, k := range []barKind{{}, {grip: true}, {window: true}, {grip: true, window: true}, {feed: true, window: true}, {grip: true, feed: true, window: true}} {
 		checkBar(t, k)
 	}
 }
@@ -256,7 +256,7 @@ func checkBar(t *testing.T, k barKind) {
 	e.bar = k
 	bs, _, size := layout(e.bar)
 	for i, b := range bs {
-		if label(b.cmd) == "" {
+		if e.label(b.cmd) == "" {
 			t.Errorf("button %d has no label", i)
 		}
 		if !b.at.In(image.Rectangle{Max: size}) || i > 0 && b.at.Overlaps(bs[i-1].at) {
@@ -275,6 +275,9 @@ func TestBarSample(t *testing.T) {
 		t.Skip("set BAR_SAMPLE to a file name")
 	}
 	e := newTest()
+	e.bar = barKind{feed: true, window: true}
+	e.live = os.Getenv("BAR_FEED") != ""
+	e.markup = os.Getenv("BAR_FEED") == "markup"
 	stroke(e, pt(50, 50), pt(150, 50))
 	f, err := os.Create(path)
 	if err != nil {
@@ -323,5 +326,106 @@ func TestMovedMarksCanBePickedUp(t *testing.T) {
 				t.Fatalf("%c dragged to %v can't be picked up again: %+v", tool, p, e.Doc.Marks()[0])
 			}
 		}
+	}
+}
+
+// What a call sees has the marks, but no dashes or cursor, and it is forgotten
+// when it is switched off.
+func TestCameraPicture(t *testing.T) {
+	e := newTest()
+	var air *image.RGBA
+	sent := 0
+	e.OfferFeed(Feed{Show: func(p *image.RGBA, r image.Rectangle) {
+		sent++
+		if p == nil {
+			air = nil
+			return
+		}
+		if air == nil {
+			air = image.NewRGBA(p.Bounds())
+			if r != p.Bounds() {
+				t.Errorf("the first time only %v was sent", r)
+			}
+		}
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				air.SetRGBA(x, y, p.RGBAAt(x, y))
+			}
+		}
+	}}, true, true)
+	check := func(what string) {
+		t.Helper()
+		e.Refresh()
+		if air == nil || !bytes.Equal(air.Pix, e.Picture().Pix) {
+			t.Errorf("%s: the call sees something other than the picture and its marks", what)
+		}
+	}
+	check("at first")
+	e.Do(ToolBox)
+	e.Press(image.Pt(20, 20))
+	e.Move(image.Pt(60, 50), false)
+	e.Release(image.Pt(60, 50), false)
+	check("a selected box")
+	if bytes.Equal(e.View().Pix, e.Picture().Pix) {
+		t.Error("the test has no dashes to look for")
+	}
+	n := sent
+	e.Do(ToolSelect)
+	e.Refresh()
+	if sent != n {
+		t.Error("choosing a tool sent a picture")
+	}
+	e.camera(true, false)
+	if air != nil {
+		t.Error("switched off, it is still there")
+	}
+	e.Do(Undo)
+	e.Refresh()
+	if air != nil {
+		t.Error("a picture was sent while it was off")
+	}
+	e.camera(true, true)
+	check("after an undo while it was off")
+}
+
+// The feed's buttons do what they say, and markup needs the feed.
+func TestFeedButtons(t *testing.T) {
+	e := newTest()
+	live, markup := false, false
+	e.OfferFeed(Feed{
+		Key:    "Ctrl+Alt+C",
+		Show:   func(*image.RGBA, image.Rectangle) {},
+		Toggle: func() string { live, markup = !live, !live; return "toggled" },
+		Markup: func(on bool) string { markup = on; return "marked" },
+	}, false, false)
+	do := func(c Command) string {
+		e.Do(c)
+		e.camera(live, markup)
+		return e.Status()
+	}
+	at := e.Bar()
+	if s := do(ToggleMarkup); live || markup || s == "marked" {
+		t.Errorf("with the feed off, the markup button did something: %q", s)
+	}
+	for _, tt := range []struct {
+		c                Command
+		live, markup     bool
+		status, onButton string
+	}{
+		{ToggleFeed, true, true, "toggled", "Stop the feed (Ctrl+Alt+C)"},
+		{ToggleMarkup, true, false, "marked", "Show the markup on the feed"},
+		{ToggleMarkup, true, true, "marked", "Hide the markup from the feed"},
+		{ToggleFeed, false, false, "toggled", "Start the feed (Ctrl+Alt+C)"},
+	} {
+		if s := do(tt.c); live != tt.live || markup != tt.markup || s != tt.status {
+			t.Errorf("pressing %v: live %v, markup %v, %q", tt.c, live, markup, s)
+		}
+		if s := e.label(tt.c); s != tt.onButton {
+			t.Errorf("then its label is %q, want %q", s, tt.onButton)
+		}
+	}
+	e.msg = ""
+	if !bytes.Equal(at.Pix, e.Bar().Pix) {
+		t.Error("off again, the bar looks different")
 	}
 }

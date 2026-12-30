@@ -1,7 +1,8 @@
 // Package xui is screen-cam's on-screen side of X11: global shortcuts, the
-// red outline, the size tag, the presets above the frame, the hint bar
-// below it, the panel of shortcuts beside it and the drag handles of a pinned frame. It owns one X connection and one event loop; the camera captures on its own
-// connection so drawing never waits on a frame grab.
+// red outline, the size tag, the live lamp and the presets above the frame, the
+// hint bar below it, the panel of shortcuts beside it and the drag handles of a
+// pinned frame. It owns one X connection and one event loop; the camera captures
+// on its own connection so drawing never waits on a frame grab.
 //
 // Everything it draws sits OUTSIDE the viewport rectangle, so the camera
 // never sees it (figure screen-live 1-2, screen-pinned 1-2, screen-hints 3).
@@ -87,6 +88,8 @@ type UI struct {
 	hintBox   [4]int      // its x, y, w, h while shown
 	presets   presetBar
 	panel     panel
+	lamp      lamp
+	closed    bool
 	bare      bool // only the outline: the frame is being annotated
 	flashGen  int  // bumped by each Flash, so a newer one takes over
 
@@ -176,6 +179,7 @@ func New(ev Events) (*UI, error) {
 	xproto.ChangeWindowAttributes(c, u.hint, xproto.CwEventMask, []uint32{xproto.EventMaskExposure})
 	u.newPresetBar()
 	u.newPanel()
+	u.newLamp()
 	u.tagGC, _ = xproto.NewGcontextId(c)
 	xproto.CreateGC(c, u.tagGC, xproto.Drawable(u.tag), 0, nil)
 	u.whiteGC, _ = xproto.NewGcontextId(c)
@@ -184,7 +188,7 @@ func New(ev Events) (*UI, error) {
 	// Mark every overlay window as a drag-and-drop icon: compositors draw no
 	// shadow or animation for that type, so the outline stays a crisp line.
 	all := append(append(u.edges[:0:0], u.edges[:]...), u.handles[:]...)
-	u.setType(append(all, u.tag, u.hint, u.presets.win, u.panel.win), "_NET_WM_WINDOW_TYPE_DND")
+	u.setType(append(all, u.tag, u.hint, u.presets.win, u.panel.win, u.lamp.win), "_NET_WM_WINDOW_TYPE_DND")
 	return u, nil
 }
 
@@ -436,6 +440,8 @@ func (u *UI) layout() {
 		u.place(u.handles[i], x, y, s, s, on && pinned, raise)
 	}
 
+	extras := on && u.sel == nil && !u.bare
+	u.layoutLamp(r, extras, raise)
 	if pinned && text == "" {
 		text = fmt.Sprintf("%dx%d | pinned", r.W, r.H)
 	}
@@ -459,8 +465,17 @@ func (u *UI) layout() {
 				y = r.Y
 			}
 		}
-		u.place(u.tag, x, y, tw, th, true, raise)
+		if u.overLamp(x, y, tw, th) { // a narrow frame: go round it, away from the frame
+			b := u.lamp.box
+			if y = b[1] - th; b[1] > r.Y {
+				y = b[1] + b[3]
+			}
+			u.tagShown = y >= 0 && y+th <= u.screenH
+		}
 		u.tagBox = [4]int{x, y, tw, th}
+	}
+	if b := u.tagBox; u.tagShown {
+		u.place(u.tag, b[0], b[1], b[2], b[3], true, raise)
 	} else {
 		u.place(u.tag, 0, 0, 0, 0, false, false)
 	}
@@ -468,7 +483,6 @@ func (u *UI) layout() {
 		u.tagText = text
 		u.paintTag()
 	}
-	extras := on && u.sel == nil && !u.bare
 	u.layoutHint(r, extras, raise)
 	u.layoutPresets(r, extras, raise)
 	u.layoutPanel(r, extras, raise)
@@ -492,12 +506,17 @@ func (u *UI) TagFits(r viewport.Rect) bool {
 
 // layoutHint places the hint bar under the frame (below the handles when
 // pinned), keeping as many hints as fit the frame's width, at least one. With
-// no room below it goes above, right-aligned so it clears the size tag.
+// no room below it goes above, right-aligned so it clears the size tag, or
+// beside the lamp there.
 func (u *UI) layoutHint(r viewport.Rect, on, raise bool) {
-	hs := u.hints
-	for len(hs) > 1 && draw.HintBarWidth(hs) > r.W+2*border {
-		hs = hs[:len(hs)-1]
+	fit := func(above bool) []draw.Hint {
+		hs := u.hints
+		for len(hs) > 1 && draw.HintBarWidth(hs) > r.W+2*border-u.lampRoom(r, above) {
+			hs = hs[:len(hs)-1]
+		}
+		return hs
 	}
+	hs := fit(false)
 	visible := on && u.shown && u.hintsOn && len(hs) > 0
 	var x, y, w, h int
 	if visible {
@@ -507,10 +526,24 @@ func (u *UI) layoutHint(r viewport.Rect, on, raise bool) {
 			gap = handleS
 		}
 		x, y = r.X-border, r.Y+r.H+gap
+		if u.overLamp(x, y, w, h) {
+			y += h
+		}
+		if t := u.tagBox; u.tagShown && y < t[1]+t[3] && t[1] < y+h && x < t[0]+t[2] {
+			y = t[1] + t[3] // no room above, so the tag is here too
+		}
+		if u.overLamp(x, y, w, h) {
+			y = u.lamp.box[1] + u.lamp.box[3]
+		}
 		if y+h > u.screenH { // no room below
-			x, y = r.X+r.W+border-w, r.Y-gap-h
-			if t := u.tagBox; u.tagShown && t[1] < r.Y && x < t[0]+t[2] {
-				y = t[1] - h // stack above the tag rather than over it
+			hs = fit(true)
+			w = draw.HintBarWidth(hs)
+			x, y = r.X+r.W+border-u.lampRoom(r, true)-w, r.Y-gap-h
+			if u.overLamp(x, y, w, h) {
+				y = u.lamp.box[1] - h
+			}
+			if t := u.tagBox; u.tagShown && t[1] < r.Y && x < t[0]+t[2] && y < t[1]+t[3] {
+				y = min(y, t[1]-h) // stack above the tag rather than over it
 			}
 			visible = y >= 0
 		}
@@ -688,6 +721,8 @@ func (u *UI) Run() {
 				u.paintPresets()
 			} else if e.Window == u.panel.win {
 				u.paintPanel()
+			} else if e.Window == u.lamp.win {
+				u.paintLamp()
 			} else {
 				for _, h := range u.handles {
 					if h == e.Window {
@@ -785,4 +820,9 @@ func (u *UI) moveDrag(x, y int16, keepAspect, done bool) {
 }
 
 // Close drops the connection, which also removes every window and grab.
-func (u *UI) Close() { u.c.Close() }
+func (u *UI) Close() {
+	u.mu.Lock()
+	u.closed = true
+	u.mu.Unlock()
+	u.c.Close()
+}

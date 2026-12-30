@@ -110,7 +110,11 @@ func TestAnnotate(t *testing.T) {
 	w, stop := &marksWatcher{}, make(chan struct{})
 	go a.runCamera(w, camX, stop)
 	defer func() { close(stop); time.Sleep(50 * time.Millisecond) }()
-	time.Sleep(500 * time.Millisecond)
+	// Until it has a picture to hold, the camera sends its off card.
+	for w.frames.Load() < 5 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
 
 	setup := xproto.Setup(c)
 	m, err := xproto.GetKeyboardMapping(c, setup.MinKeycode, byte(setup.MaxKeycode-setup.MinKeycode+1)).Reply()
