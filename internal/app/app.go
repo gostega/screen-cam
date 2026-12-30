@@ -40,11 +40,14 @@ type App struct {
 	tagTimer *time.Timer
 	badHints string // unknown names in "hints", last reported
 
-	selecting bool        // an area is being drawn; the camera holds its picture
-	drawn     bool        // the frame is an area the user drew: no presets above it
-	waiting   bool        // camera off, frame left up until the screenshot key
-	helping   bool        // camera off, frame left up to show the shortcut list
-	hideTimer *time.Timer // takes a frame shown with the camera off away again
+	selecting    bool        // an area is being drawn; the camera holds its picture
+	annotating   bool        // the frame is being marked up; the camera holds its picture
+	grabMu       sync.Mutex  // held while the camera decides on a picture and takes it
+	annotateNext bool        // what is being selected is to be annotated
+	drawn        bool        // the frame is an area the user drew: no presets above it
+	waiting      bool        // camera off, frame left up until the screenshot key
+	helping      bool        // camera off, frame left up to show the shortcut list
+	hideTimer    *time.Timer // takes a frame shown with the camera off away again
 
 	panelMu sync.Mutex // one updatePanel at a time; taken before mu
 
@@ -172,16 +175,24 @@ func (a *App) toggle() {
 	if live && a.pinned && a.rect.W == 0 {
 		a.rect = viewport.CenteredOn(a.screenW/2, a.screenH/2, a.w, a.h, a.screenW, a.screenH)
 	}
-	a.mu.Unlock()
-	if !live {
+	if !live && !a.annotating {
 		a.ui.Hide()
 	}
+	a.mu.Unlock()
 	a.refresh()
+}
+
+// busy reports whether the frame is being annotated, when nothing may move or
+// resize it. The camera can still be switched on and off.
+func (a *App) busy() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.annotating
 }
 
 func (a *App) selectPreset(i int) {
 	a.mu.Lock()
-	if i < 0 || i >= len(a.presets) {
+	if i < 0 || i >= len(a.presets) || a.annotating {
 		a.mu.Unlock()
 		return
 	}
@@ -222,6 +233,10 @@ func (a *App) currentRectLocked() viewport.Rect {
 
 func (a *App) scale(f float64) {
 	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
+		return
+	}
 	r := viewport.Scaled(a.currentRectLocked(), f, a.screenW, a.screenH)
 	a.applyRectLocked(r)
 	a.mu.Unlock()
@@ -231,6 +246,10 @@ func (a *App) scale(f float64) {
 
 func (a *App) nextAspect() {
 	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
+		return
+	}
 	r := viewport.NextAspect(a.currentRectLocked(), a.screenW, a.screenH)
 	a.applyRectLocked(r)
 	a.mu.Unlock()
@@ -260,16 +279,19 @@ func (a *App) hideSoonLocked() {
 	a.hideTimer = time.AfterFunc(2*time.Second, func() {
 		a.mu.Lock()
 		// A drag or a new selection hides it when it ends instead.
-		hide := !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting
-		a.mu.Unlock()
-		if hide {
+		if !a.live && !a.waiting && !a.helping && !a.dragging && !a.selecting && !a.annotating {
 			a.ui.Hide()
 		}
+		a.mu.Unlock()
 	})
 }
 
 func (a *App) togglePin() {
 	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
+		return
+	}
 	a.pinned = !a.pinned
 	a.drawn = a.drawn && a.pinned
 	if a.pinned && a.rect.W == 0 {
@@ -280,12 +302,11 @@ func (a *App) togglePin() {
 	if dismiss {
 		a.waiting = false
 	}
-	hide := dismiss && !a.helping
+	if dismiss && !a.helping {
+		a.ui.Hide() // still locked, so not once an editor has opened
+	}
 	a.mu.Unlock()
 	a.ui.SetPinned(pinned)
-	if hide {
-		a.ui.Hide()
-	}
 	a.refresh()
 }
 
@@ -371,6 +392,8 @@ func (a *App) onShortcut(action string) {
 		a.selectArea()
 	case "list":
 		a.toggleList()
+	case "annotate":
+		a.annotate()
 	default:
 		var n int
 		if _, err := fmt.Sscanf(action, "preset%d", &n); err == nil {
@@ -458,6 +481,7 @@ func (a *App) bindKeys() {
 	add("screenshot", c.Shortcuts.Screenshot)
 	add("select", c.Shortcuts.Select)
 	add("list", c.Shortcuts.List)
+	add("annotate", c.Shortcuts.Annotate)
 	for n := 1; n <= 9; n++ {
 		if k, err := config.PresetKey(c.Shortcuts.PresetMods, n); err == nil {
 			keys[fmt.Sprintf("preset%d", n)] = k

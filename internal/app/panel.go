@@ -11,7 +11,7 @@ import (
 
 // listOrder is the shortcuts in the full list, in order. "scroll" is the
 // mouse wheel with scroll_modifiers.
-var listOrder = []string{"toggle", "pin", "screenshot", "save", "aspect", "bigger", "smaller", "scroll", "list", "select"}
+var listOrder = []string{"toggle", "pin", "screenshot", "annotate", "save", "aspect", "bigger", "smaller", "scroll", "list", "select"}
 
 // splitKey is "Ctrl+Alt+C" as its modifiers, both parsed and as written, and
 // the key alone.
@@ -149,9 +149,15 @@ func (a *App) toggleList() {
 func (a *App) setListShown(on bool) {
 	px, py, err := a.ui.Pointer()
 	a.mu.Lock()
+	if a.annotating {
+		a.mu.Unlock()
+		return
+	}
 	a.conf.ShowList = on
 	c := a.conf
-	hide := !on && a.helping && !a.waiting
+	if !on && a.helping && !a.waiting {
+		a.ui.Hide() // still locked, so not once an editor has opened
+	}
 	a.helping = on && !a.live
 	var show viewport.Rect
 	if a.helping {
@@ -164,13 +170,12 @@ func (a *App) setListShown(on bool) {
 		show = a.rect
 	}
 	a.mu.Unlock()
-	if hide {
-		a.ui.Hide()
-	}
 	a.refresh()
-	if show.W > 0 {
+	a.mu.Lock()
+	if show.W > 0 && !a.annotating {
 		a.ui.Move(show)
 	}
+	a.mu.Unlock()
 	a.saveConfig(c, "Could not save the shortcut list setting")
 }
 

@@ -69,6 +69,7 @@ reading it.
 | `Ctrl+Alt+S` | save the current size as a preset |
 | `Ctrl+Shift+Space` | draw the frame: drag a rectangle on the screen |
 | `Ctrl+Alt+X` | take a screenshot of the frame, to the clipboard and a file |
+| `Ctrl+Alt+E` | annotate: mark up the frame, or an area you draw |
 | `Ctrl+Alt+H` | show or hide the full list of shortcuts beside the frame |
 
 Your presets and their numbers are shown above the frame, as many as fit its
@@ -96,6 +97,34 @@ to clipboard**. The frame then stays up until you press `Ctrl+Alt+X`, or
 Selecting an area never starts the camera. If the camera is on, it holds its
 last picture while you draw.
 
+### Annotate
+
+Press `Ctrl+Alt+E`, or choose **Annotate** in the tray menu, to draw on the
+frame. If no frame is showing, you drag a rectangle first. The picture freezes
+where it is with a toolbar beside it, and the unmarked picture is copied to the
+clipboard straight away.
+
+| Key | Tool |
+|---|---|
+| `V` | select a mark: drag to move it, `Delete` to remove it |
+| `A` `B` `C` | arrow, box, circle; hold `Shift` for a straight arrow, a square or a true circle |
+| `T` | text: click, type, then `Enter` |
+| `N` | number: each click puts down the next one |
+| `P` | pixelate an area |
+| `H` | highlight an area |
+
+`Ctrl+Z` undoes and `Ctrl+Shift+Z` redoes. `Ctrl+C` copies the marked picture
+and `Ctrl+S` saves it to the screenshot folder, both leaving it open. `Enter`
+copies and closes. `Esc` closes, and asks for a second `Esc` if that would lose
+marks.
+
+Until you copy the marked picture, the clipboard still holds the original,
+without your pixelation. Pixelating something short, such as a PIN, isn't a
+guarantee that nobody can work it out.
+
+Annotating never starts the camera. If the camera is on, it holds its last
+picture until you finish, so your marks aren't seen.
+
 ### Use your desktop's own shortcuts, or a script
 
 While Screen Cam is running, `screen-cam` with an action does what that action's
@@ -104,6 +133,7 @@ shortcut does:
 ```sh
 screen-cam select        # draw the frame on the screen
 screen-cam screenshot    # take a screenshot of the frame
+screen-cam annotate      # mark up the frame
 screen-cam toggle        # start or stop the camera
 screen-cam preset 2      # switch to your second preset
 ```

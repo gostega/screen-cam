@@ -19,7 +19,7 @@ const maxPresetSlots = 20
 // additions of figure tray-menu-m3. Shortcut hints sit
 // in the item titles: the tray protocol has no accelerator column.
 type tray struct {
-	status, toggle, selectArea            *systray.MenuItem
+	status, toggle, selectArea, annotate  *systray.MenuItem
 	shot, openShots, shotsDir, hints      *systray.MenuItem
 	shotOnSelect, presetsBar, list        *systray.MenuItem
 	presets                               [maxPresetSlots]*systray.MenuItem
@@ -66,6 +66,7 @@ func (a *App) buildTray() {
 	t.toggle = systray.AddMenuItem("", "")
 	t.selectArea = systray.AddMenuItem("", "")
 	t.shot = systray.AddMenuItem("", "")
+	t.annotate = systray.AddMenuItem("", "")
 	t.openShots = systray.AddMenuItem("Open screenshots folder", "")
 	systray.AddSeparator()
 	head := systray.AddMenuItem("Presets", "")
@@ -119,6 +120,8 @@ func (a *App) trayClicks() {
 			a.selectArea()
 		case <-t.shot.ClickedCh:
 			a.screenshot()
+		case <-t.annotate.ClickedCh:
+			a.annotate()
 		case <-t.openShots.ClickedCh:
 			a.openShots()
 		case <-t.shotsDir.ClickedCh:
@@ -237,6 +240,7 @@ func (a *App) updateTray() {
 	}
 	t.setTitle(t.selectArea, hint("Select area", sc.Select))
 	t.setTitle(t.shot, hint("Take screenshot", sc.Screenshot))
+	t.setTitle(t.annotate, hint("Annotate", sc.Annotate))
 	if t.shotsTip != shotsDir {
 		t.shotsDir.SetTooltip(shotsDir)
 		t.shotsTip = shotsDir

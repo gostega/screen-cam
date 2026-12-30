@@ -15,14 +15,28 @@ import (
 
 // PNG encodes a w×h BGRA capture (capture.Grab's layout) as an opaque PNG.
 func PNG(bgra []byte, w, h int) ([]byte, error) {
+	img, err := Image(bgra, w, h)
+	if err != nil {
+		return nil, err
+	}
+	return Encode(img)
+}
+
+// Image is a w×h BGRA capture as an opaque picture.
+func Image(bgra []byte, w, h int) (*image.RGBA, error) {
 	if len(bgra) < w*h*4 {
 		return nil, fmt.Errorf("shot: %d bytes for %dx%d", len(bgra), w, h)
 	}
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := 0; i < w*h; i++ {
 		p := img.Pix[i*4 : i*4+4 : i*4+4]
 		p[0], p[1], p[2], p[3] = bgra[i*4+2], bgra[i*4+1], bgra[i*4], 0xff
 	}
+	return img, nil
+}
+
+// Encode is img as a PNG.
+func Encode(img image.Image) ([]byte, error) {
 	var b bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := enc.Encode(&b, img); err != nil {

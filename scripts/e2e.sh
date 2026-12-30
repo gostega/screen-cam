@@ -9,7 +9,8 @@
 #   DEVICE=/dev/video42 scripts/e2e.sh; v4l2loopback-ctl delete /dev/video42
 #
 # Beside that run, two more containers check that the panel never reaches the
-# camera while the frame moves. They need no device, but they do need a
+# camera while the frame moves, and that annotating works and stays out of the
+# camera. They need no device, but they do need a
 # compositor: picom, and Muffin, which is Cinnamon's.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,7 +37,7 @@ compositor() { # name, command
     sleep 5
     # Without a compositor the check passes whatever the app does.
     kill -0 \$C || { cat /tmp/log; exit 1; }
-    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run TestPanelNeverReachesTheCamera && kill -0 \$C
+    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run \"TestPanelNeverReachesTheCamera|TestAnnotate\" && kill -0 \$C
   '" >"$OUT/$1.log" 2>&1
 }
 compositor picom "picom --backend xrender --config /dev/null" & PICOM=$!
@@ -52,9 +53,9 @@ sg docker -c "docker run --rm --device $DEV -v $OUT:/work screen-cam-e2e bash -c
 '" || STATUS=1
 for c in picom:$PICOM muffin:$MUFFIN; do
   if wait "${c#*:}"; then
-    echo "PASS  the panel never reaches the camera (${c%:*})"
+    echo "PASS  the panel and the editor stay out of the camera (${c%:*})"
   else
-    echo "FAIL  the panel never reaches the camera (${c%:*})"; tail -20 "$OUT/${c%:*}.log"; STATUS=1
+    echo "FAIL  the panel and the editor stay out of the camera (${c%:*})"; tail -20 "$OUT/${c%:*}.log"; STATUS=1
   fi
 done
 exit $STATUS
