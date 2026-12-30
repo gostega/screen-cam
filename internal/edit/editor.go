@@ -38,6 +38,17 @@ const (
 	Save
 	CopyClose
 	Close
+	ToWindow
+
+	// The rest are only for a window, which handles them itself.
+	Open
+	OpenClipboard
+	SaveAs
+	SaveOver
+	ZoomIn
+	ZoomOut
+	ZoomActual
+	ZoomFit
 )
 
 // kinds is what each drawing tool draws.
@@ -62,9 +73,12 @@ type Editor struct {
 	// Closed is true once the editor should go; Copied is true if that was
 	// after copying the picture.
 	Closed, Copied bool
-	// Grip puts dots on the bar to drag it by.
-	Grip bool
+	// Extra, if set, gets each command before the editor does, and returns
+	// true if it has dealt with it.
+	Extra func(Command) bool
 
+	bar      barKind
+	toWindow func() (msg string, ok bool)
 	selected int // index of a mark, or -1
 	drag     *drag
 	typing   *typing
@@ -98,13 +112,24 @@ func NewEditor(picture *image.RGBA) *Editor {
 		view: image.NewRGBA(picture.Bounds()), fresh: true}
 }
 
+// OfferWindow puts a button on the bar that moves the picture and its marks to
+// a window. to does that, and returns why it couldn't if ok is false.
+func (e *Editor) OfferWindow(to func() (msg string, ok bool)) {
+	e.toWindow, e.bar.window = to, to != nil
+}
+
+// note is what the user should be told now, or "".
+func (e *Editor) note() string {
+	if e.msg == "" && e.hover != None {
+		return label(e.hover)
+	}
+	return e.msg
+}
+
 // Status is the line of text by the picture.
 func (e *Editor) Status() string {
-	switch {
-	case e.msg != "":
-		return e.msg
-	case e.hover != None:
-		return label(e.hover)
+	if s := e.note(); s != "" {
+		return s
 	}
 	b := e.Doc.Bounds()
 	return fmt.Sprintf("%dx%d | annotating", b.Dx(), b.Dy())
@@ -117,14 +142,21 @@ func (e *Editor) Unsaved() bool {
 
 // Do runs a command from a button or a key.
 func (e *Editor) Do(c Command) {
-	if c == None {
+	if c == None || c >= Open && e.Extra == nil { // the rest are for a window
 		return
 	}
 	warned := e.warned
 	e.warned, e.msg = false, ""
 	e.endDrag()
 	e.endTyping(true)
+	if e.Extra != nil && e.Extra(c) {
+		return
+	}
 	switch c {
+	case ToWindow:
+		if e.toWindow != nil {
+			e.msg, e.Closed = e.toWindow()
+		}
 	case Colour0, Colour1, Colour2, Colour3:
 		e.Colour = int(c - Colour0)
 	case Undo:

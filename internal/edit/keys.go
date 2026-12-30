@@ -51,7 +51,11 @@ func (e *Editor) Key(k Key) {
 		case 'c':
 			e.Do(Copy)
 		case 's':
-			e.Do(Save)
+			if k.Mods&config.Shift != 0 {
+				e.Do(SaveAs)
+			} else {
+				e.Do(Save)
+			}
 		case 'z':
 			if k.Mods&config.Shift != 0 {
 				e.Do(Redo)
@@ -60,6 +64,18 @@ func (e *Editor) Key(k Key) {
 			}
 		case 'y':
 			e.Do(Redo)
+		case 'o':
+			e.Do(Open)
+		case 'v':
+			e.Do(OpenClipboard)
+		case '=', '+':
+			e.Do(ZoomIn)
+		case '-':
+			e.Do(ZoomOut)
+		case '0':
+			e.Do(ZoomActual)
+		case '9':
+			e.Do(ZoomFit)
 		}
 		return
 	}

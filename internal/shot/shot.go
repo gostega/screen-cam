@@ -53,10 +53,15 @@ func Name(t time.Time) string {
 // Save writes data into dir (created if needed) under Name(t), adding -2, -3…
 // when two screenshots land in the same second. Returns the path written.
 func Save(data []byte, dir string, t time.Time) (string, error) {
+	return SaveNew(data, dir, strings.TrimSuffix(Name(t), ".png"))
+}
+
+// SaveNew writes a PNG into dir (created if needed) as base.png, or base-2.png
+// and so on if that is taken. It never replaces a file.
+func SaveNew(data []byte, dir, base string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	base := strings.TrimSuffix(Name(t), ".png")
 	for i := 1; ; i++ {
 		name := base + ".png"
 		if i > 1 {

@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"github.com/godbus/dbus/v5"
+
+	"github.com/gostega/screen-cam/internal/shot"
 )
 
 // notify shows a desktop notification. Failures are ignored: a missing
@@ -46,11 +48,9 @@ func (a *App) logState() {
 		a.live, a.pinned, a.w, a.h, a.rect.X, a.rect.Y, a.rect.W, a.rect.H, a.active, len(a.presets), a.conf.ShowOutline, a.conf.ShowList)
 }
 
-// askName asks for a preset name with zenity, pre-filled with def. ok is
-// false when the user cancels (figure save-preset 1: Cancel saves nothing).
-func askName(size, def string) (name string, ok bool, err error) {
-	cmd := exec.Command("zenity", "--entry", "--title=Save Screen Cam preset",
-		"--text=Name for this "+size+" view", "--entry-text="+def)
+// zenity shows a dialog. ok is false when the user cancels it.
+func zenity(args ...string) (answer string, ok bool, err error) {
+	cmd := exec.Command("zenity", args...)
 	// zenity rejects a non-ASCII argument ("640×480") as an unknown option
 	// when the locale is not UTF-8 — e.g. a session started with no LANG.
 	if !utf8Locale() {
@@ -68,11 +68,18 @@ func askName(size, def string) (name string, ok bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("zenity: %w %s", err, strings.TrimSpace(stderr.String()))
 	}
-	name = strings.TrimSpace(string(out))
-	if name == "" {
+	return strings.TrimSuffix(string(out), "\n"), true, nil
+}
+
+// askName asks for a preset name with zenity, pre-filled with def. ok is
+// false when the user cancels (figure save-preset 1: Cancel saves nothing).
+func askName(size, def string) (name string, ok bool, err error) {
+	name, ok, err = zenity("--entry", "--title=Save Screen Cam preset",
+		"--text=Name for this "+size+" view", "--entry-text="+def)
+	if name = strings.TrimSpace(name); ok && name == "" {
 		name = def
 	}
-	return name, true, nil
+	return name, ok, err
 }
 
 // utf8Locale reports whether the effective locale is UTF-8, using the
@@ -90,23 +97,43 @@ func utf8Locale() bool {
 // askFolder asks for a folder with zenity's folder picker, starting in dir.
 // ok is false on Cancel; other failures are errors, as in askName.
 func askFolder(dir string) (folder string, ok bool, err error) {
-	cmd := exec.Command("zenity", "--file-selection", "--directory",
+	folder, ok, err = zenity("--file-selection", "--directory",
 		"--title=Screen Cam screenshot folder", "--filename="+strings.TrimSuffix(dir, "/")+"/")
-	if !utf8Locale() {
-		cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
+	return folder, ok && folder != "", err
+}
+
+// askImage asks for an image file, starting in dir.
+func askImage(dir string) (path string, ok bool, err error) {
+	filter := "--file-filter=Images |"
+	for _, p := range shot.Patterns {
+		filter += " " + p + " " + strings.ToUpper(p)
 	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", false, nil
+	path, ok, err = zenity("--file-selection", "--title=Open image", "--filename="+strings.TrimSuffix(dir, "/")+"/",
+		filter, "--file-filter=All files | *")
+	return path, ok && path != "", err
+}
+
+// askSave asks where to save, starting with path. It returns a name with a
+// type we can write, and has asked before replacing a file.
+func askSave(path string) (to string, ok bool, err error) {
+	to, ok, err = zenity("--file-selection", "--save", "--confirm-overwrite", "--title=Save image as", "--filename="+path)
+	if err != nil || !ok || to == "" {
+		return "", false, err
 	}
-	if err != nil {
-		return "", false, fmt.Errorf("zenity: %w %s", err, strings.TrimSpace(stderr.String()))
+	if !shot.CanWrite(to) {
+		to += ".png"
+		if _, err := os.Stat(to); err == nil { // the dialog didn't ask about this name
+			return askReplace(to, "Replace")
+		}
 	}
-	folder = strings.TrimSpace(string(out))
-	return folder, folder != "", nil
+	return to, true, nil
+}
+
+// askReplace asks before replacing the file at path.
+func askReplace(path, button string) (to string, ok bool, err error) {
+	_, ok, err = zenity("--question", "--title=Screen Cam", "--no-markup", "--default-cancel", "--ok-label="+button,
+		"--text=Replace "+tildePath(path)+"?\n\nWhat is in it now will be gone.")
+	return path, ok, err
 }
 
 // tildePath writes a path under the home directory as ~/…, the way the
@@ -153,13 +180,36 @@ func autostartEnabled() bool {
 	return err == nil
 }
 
+// execArg is a path as a .desktop file's Exec line wants it: quoted if it has
+// anything but plain characters in it. The backslashes are doubled again
+// because the line is itself an escaped string.
+func execArg(path string) string {
+	path = strings.ReplaceAll(path, "%", "%%")
+	if !strings.ContainsAny(path, " \t\n\"'\\><~|&;$*?#()`") {
+		return path
+	}
+	q := strings.NewReplacer(`\`, `\\\\`, `"`, `\\"`, "`", "\\\\`", "$", `\\$`)
+	return `"` + q.Replace(path) + `"`
+}
+
 // DesktopEntry is the .desktop text for exe, used both for the menu entry
 // that `make install` writes and for the autostart entry.
 func DesktopEntry(exe string) string {
 	return "[Desktop Entry]\nType=Application\nName=Screen Cam\n" +
 		"Comment=Turn part of the screen into a webcam\n" +
-		"Exec=" + exe + "\nIcon=camera-web\nTerminal=false\nCategories=Utility;Video;\n" +
+		"Exec=" + execArg(exe) + "\nIcon=camera-web\nTerminal=false\nCategories=Utility;Video;\n" +
 		"X-GNOME-Autostart-enabled=true\n"
+}
+
+// EditDesktopEntry is the .desktop text that puts Screen Cam in the file
+// manager's Open With menu for images. It is not in the applications menu, and
+// StartupNotify is off because the window shows sooner than a busy pointer
+// would go away.
+func EditDesktopEntry(exe string) string {
+	return "[Desktop Entry]\nType=Application\nName=Screen Cam\n" +
+		"Comment=Annotate an image\n" +
+		"Exec=" + execArg(exe) + " edit %F\nIcon=camera-web\nTerminal=false\nNoDisplay=true\nStartupNotify=false\n" +
+		"StartupWMClass=screen-cam\nCategories=Graphics;\nMimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;\n"
 }
 
 func setAutostart(on bool) error {

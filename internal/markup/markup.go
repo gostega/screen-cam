@@ -5,6 +5,7 @@
 package markup
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -153,4 +154,27 @@ func fromLine(p, a, b image.Point) float64 {
 		t = max(0, min(1, float64(q.X*d.X+q.Y*d.Y)/float64(n)))
 	}
 	return math.Hypot(float64(q.X)-t*float64(d.X), float64(q.Y)-t*float64(d.Y))
+}
+
+// State is a document's marks and steps, for handing it to another process.
+type State struct {
+	Marks      []Mark
+	Undo, Redo [][]Mark
+}
+
+// State is where d stands, without its picture.
+func (d *Doc) State() State { return State{d.marks, d.undo, d.redo} }
+
+// Restore puts d where State was. Marks that no version of Doc could have
+// made are an error, because drawing them could crash.
+func (d *Doc) Restore(s State) error {
+	for _, ms := range append(append([][]Mark{s.Marks}, s.Undo...), s.Redo...) {
+		for _, m := range ms {
+			if m.Kind < Arrow || m.Kind > Highlight || m.Colour < 0 || m.Colour >= len(Colours) {
+				return fmt.Errorf("unknown mark %+v", m)
+			}
+		}
+	}
+	d.marks, d.undo, d.redo = s.Marks, s.Undo, s.Redo
+	return nil
 }

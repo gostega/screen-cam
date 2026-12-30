@@ -22,7 +22,7 @@ func TestPlaceBar(t *testing.T) {
 		{"whole screen", screen, true, false},
 		{"tall and narrow", image.Rect(5, 0, 60, 1080), true, false},
 	} {
-		at, over := placeBar(tt.frame, screen)
+		at, over := placeBar(tt.frame, screen, true)
 		if over != tt.over || !at.In(screen) {
 			t.Errorf("%s: the bar is at %v, over the picture: %v", tt.name, at, over)
 		}
@@ -32,8 +32,8 @@ func TestPlaceBar(t *testing.T) {
 		if !over && (at.Min.Y >= tt.frame.Max.Y) != tt.below {
 			t.Errorf("%s: the bar is at %v", tt.name, at)
 		}
-		p := &InPlace{ed: newTest(), screen: screen, frame: tt.frame, barAt: at}
-		p.ed.Grip = over
+		p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: tt.frame, barAt: at}
+		p.ed.bar.grip = over
 		p.placeStatus()
 		if !p.statusAt.In(screen) || p.statusAt.Overlaps(at) || !over && p.statusAt.Overlaps(tt.frame) {
 			t.Errorf("%s: the status line is at %v, the bar at %v", tt.name, p.statusAt, at)
@@ -45,9 +45,9 @@ func TestPlaceBar(t *testing.T) {
 // cover it there.
 func TestStatusKeepsOffADraggedBar(t *testing.T) {
 	screen := image.Rect(0, 0, 1920, 1080)
-	p := &InPlace{ed: newTest(), screen: screen, frame: image.Rect(0, 30, 1920, 1080)}
-	p.ed.Grip = true
-	size := barSize(true)
+	p := &InPlace{display: &display{screen: screen}, ed: newTest(), frame: image.Rect(0, 30, 1920, 1080)}
+	p.ed.bar.grip = true
+	size := barSize(barKind{grip: true})
 	for y := 0; y <= 1080-size.Y; y += 5 {
 		for _, x := range []int{0, 700, 1920 - size.X} {
 			p.barAt = image.Rectangle{Max: size}.Add(image.Pt(x, y))
@@ -120,7 +120,7 @@ func TestLeftovers(t *testing.T) {
 	e := newTest()
 	b := e.Doc.Bounds()
 	at := image.Pt(300, 200)
-	p := &InPlace{ed: e, screen: image.Rect(0, 0, 1920, 1080), frame: b.Add(at), barAt: image.Rect(0, 900, 500, 940), statusAt: image.Rect(0, 0, 50, 21)}
+	p := &InPlace{display: &display{screen: image.Rect(0, 0, 1920, 1080)}, ed: e, frame: b.Add(at), barAt: image.Rect(0, 900, 500, 940), statusAt: image.Rect(0, 0, 50, 21)}
 	grab := func(img *image.RGBA, r image.Rectangle) []byte {
 		var out []byte
 		for y := r.Min.Y; y < r.Max.Y; y++ {

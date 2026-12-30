@@ -4,6 +4,7 @@ import (
 	"image"
 	"time"
 
+	"github.com/gostega/screen-cam/internal/config"
 	"github.com/gostega/screen-cam/internal/edit"
 	"github.com/gostega/screen-cam/internal/shot"
 	"github.com/gostega/screen-cam/internal/viewport"
@@ -39,7 +40,15 @@ func (a *App) annotate() {
 // hold its last picture.
 func (a *App) editInPlace(r viewport.Rect) {
 	debugf("annotate start rect=%d,%d,%dx%d", r.X, r.Y, r.W, r.H)
-	copied, err := a.runEditor(r)
+	if a.cfg().AnnotateInWindow {
+		err := a.editInWindow(r)
+		if err != nil {
+			notify("Could not annotate", err.Error())
+		}
+		a.endAnnotating(false, err == nil)
+		return
+	}
+	copied, moved, err := a.runEditor(r)
 	if err != nil {
 		notify("Could not annotate", err.Error())
 	}
@@ -48,12 +57,18 @@ func (a *App) editInPlace(r viewport.Rect) {
 	if copied {
 		a.showTag("Copied to clipboard")
 	}
+	a.endAnnotating(copied, moved)
+}
+
+// endAnnotating lets the frame and the camera go on. copied leaves the frame
+// up for a moment to say so; moved is true if the picture is now in a window.
+func (a *App) endAnnotating(copied, moved bool) {
 	// A compositor shows the editor for a moment after it has gone.
 	time.Sleep(selectSettle)
 	a.mu.Lock()
 	a.annotating = false
 	live := a.live
-	if copied {
+	if copied || moved {
 		a.waiting = false // what the frame was left up for is done
 	}
 	stay := a.waiting || a.helping
@@ -67,10 +82,10 @@ func (a *App) editInPlace(r viewport.Rect) {
 	a.refresh()
 }
 
-func (a *App) runEditor(r viewport.Rect) (copied bool, err error) {
+func (a *App) runEditor(r viewport.Rect) (copied, moved bool, err error) {
 	img, err := a.grabForEditor(r)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	ed := edit.NewEditor(img)
 	ed.Copy = func(p *image.RGBA) (string, bool) {
@@ -98,6 +113,14 @@ func (a *App) runEditor(r viewport.Rect) (copied bool, err error) {
 		return "Saved to " + tildePath(path), true
 	}
 
+	ed.OfferWindow(func() (string, bool) {
+		if err := a.openEditor(&handoff{Name: shot.Name(time.Now()), State: ed.Doc.State(), image: img}); err != nil {
+			return "No window: " + err.Error(), false
+		}
+		moved = true
+		return "", true
+	})
+
 	// The camera may have decided on a picture just before a.annotating was
 	// set. Let it finish, so the editor can't be in it.
 	a.grabMu.Lock()
@@ -106,7 +129,7 @@ func (a *App) runEditor(r viewport.Rect) (copied bool, err error) {
 	a.ui.Move(r)
 	win, err := edit.OpenInPlace(ed, image.Pt(r.X, r.Y))
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	// The original is copied straight away (A6). It takes shotMu before the
 	// editor handles any input, so it can't land on top of a later Ctrl+C.
@@ -117,7 +140,34 @@ func (a *App) runEditor(r viewport.Rect) (copied bool, err error) {
 			notify("Screenshot not copied", err.Error())
 		}
 	}()
-	return win.Run(), nil
+	copied = win.Run()
+	return copied, moved, nil
+}
+
+// editInWindow copies r as it is and opens it in an editor window.
+func (a *App) editInWindow(r viewport.Rect) error {
+	img, err := a.grabForEditor(r)
+	if err != nil {
+		return err
+	}
+	a.shotMu.Lock()
+	defer a.shotMu.Unlock()
+	h := &handoff{Name: shot.Name(time.Now()), Note: "Original copied to clipboard", image: img}
+	if err := a.copyPicture(img); err != nil {
+		h.Note = "Original not copied: " + err.Error()
+	}
+	return a.openEditor(h)
+}
+
+func (a *App) setAnnotateInWindow(on bool) {
+	a.mu.Lock()
+	a.conf.AnnotateInWindow = on
+	c := a.conf
+	a.mu.Unlock()
+	if err := config.SaveConfig(a.configPath, c); err != nil {
+		notify("Could not save the annotation setting", err.Error())
+	}
+	a.refresh()
 }
 
 // grabForEditor captures r without anything the app draws.

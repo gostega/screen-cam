@@ -51,12 +51,14 @@ install: build
 	mkdir -p $(APPS) $(AUTOSTART)
 	$(PREFIX)/bin/screen-cam desktop-entry > $(APPS)/screen-cam.desktop
 	$(PREFIX)/bin/screen-cam desktop-entry > $(AUTOSTART)/screen-cam.desktop
+	PREFIX="$(PREFIX)" SCREEN_CAM_APPS="$(APPS)" sh install.sh --open-with
 	@echo "installed $(PREFIX)/bin/screen-cam ($(VERSION)), menu entry, start at login"
 	@echo "start it now from the Applications menu (Screen Cam), or: setsid $(PREFIX)/bin/screen-cam &"
 
 uninstall:
 	-pkill -x screen-cam
-	rm -f $(PREFIX)/bin/screen-cam $(APPS)/screen-cam.desktop $(AUTOSTART)/screen-cam.desktop
+	rm -f $(PREFIX)/bin/screen-cam $(APPS)/screen-cam.desktop $(APPS)/screen-cam-edit.desktop $(AUTOSTART)/screen-cam.desktop
+	-update-desktop-database -q $(APPS)
 
 changelog:
 	@git shortlog --group=trailer:changelog --format=reference $$(git describe --tags --abbrev=0)..HEAD

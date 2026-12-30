@@ -14,7 +14,22 @@ echo "== rerun"; out=$(r file:///t/rel ""); ok "rerun exits 0" 'echo "$out" | gr
 echo "== pinned"; out=$(r file:///t/rel "--version v0.2.0-test --no-camera-module"); ok "pinned exits 0" 'echo "$out" | grep -q "\[exit 0\]"'
 ok "no-camera-module skips" '! echo "$out" | grep -q "isn.t set up"'
 echo "== missing tag"; out=$(r file:///t/rel "--version v9.9.9"); echo "$out" | tail -2; ok "missing tag fails clearly" 'echo "$out" | grep -q "no published release for v9.9.9"'
-echo "== uninstall"; out=$(r file:///t/rel "--uninstall"); ok "uninstall removes" '[ ! -e /home/u/.local/bin/screen-cam ] && [ ! -e /home/u/.config/autostart/screen-cam.desktop ]'
+echo "== open with"; apt-get install -y -qq libglib2.0-bin desktop-file-utils xdg-utils >/dev/null 2>&1
+su u -c "sh /t/install.sh --uninstall" >/dev/null 2>&1; mkdir -p /usr/share/applications
+printf '[Desktop Entry]\nType=Application\nName=Old Viewer\nExec=cat %%f\nMimeType=image/png;image/jpeg;\n' > /usr/share/applications/oldviewer.desktop
+update-desktop-database -q /usr/share/applications
+out=$(r file:///t/rel "--no-camera-module")
+E=/home/u/.local/share/applications/screen-cam-edit.desktop
+ok "open with entry" 'desktop-file-validate $E && grep -q "Exec=/home/u/.local/bin/screen-cam edit %F" $E'
+ok "file managers list it" 'su u -c "gio mime image/webp" | grep -q screen-cam-edit.desktop'
+ok "the image viewer stays the default" 'su u -c "gio mime image/png" | head -1 | grep -q oldviewer.desktop && [ "$(su u -c "xdg-mime query default image/jpeg")" = oldviewer.desktop ]'
+mkdir -p /srv/old/latest/download; for a in amd64 arm64; do printf '#!/bin/sh\necho "screen-cam v0.3.1"\n' > /srv/old/latest/download/screen-cam-linux-$a; done
+(cd /srv/old/latest/download && sha256sum screen-cam-linux-* > SHA256SUMS); chmod -R a+rX /srv
+out=$(r file:///srv/old "--no-camera-module --no-start"); ok "going back to a release that can't edit removes it" 'echo "$out" | grep -q "\[exit 0\]" && [ ! -e $E ] && ! su u -c "gio mime image/webp" | grep -q screen-cam-edit'
+su u -c "cp /t/rel/latest/download/screen-cam-linux-$(dpkg --print-architecture) ~/.local/bin/screen-cam && SCREEN_CAM_APPS=\$HOME/other/apps XDG_DATA_HOME=\$HOME/none sh /t/install.sh --open-with"
+ok "the entry goes where make install says" '[ -e /home/u/other/apps/screen-cam-edit.desktop ] && [ ! -e $E ]'
+out=$(r file:///t/rel "--no-camera-module --no-start")
+echo "== uninstall"; out=$(r file:///t/rel "--uninstall"); ok "uninstall removes" '[ ! -e /home/u/.local/bin/screen-cam ] && [ ! -e /home/u/.config/autostart/screen-cam.desktop ] && [ ! -e $E ]'
 echo "== tampered"; out=$(r file:///t/bad ""); echo "$out" | tail -2; ok "tampered refused" 'echo "$out" | grep -q "checksum mismatch"'
 ok "tampered installs nothing" '[ ! -e /home/u/.local/bin/screen-cam ]'
 echo "== wget only"; apt-get install -y -qq wget >/dev/null 2>&1; mv /usr/bin/curl /usr/bin/curl.off

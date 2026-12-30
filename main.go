@@ -50,16 +50,22 @@ func main() {
 		err = app.Send(os.Args[1:])
 	} else {
 		switch os.Args[1] {
+		case "edit":
+			err = app.Edit(os.Args[2:])
 		case "follow":
 			err = follow(os.Args[2:])
 		case "pattern":
 			err = pattern(os.Args[2:])
 		case "desktop-entry":
 			exe, e := os.Executable()
-			if e == nil {
+			switch {
+			case e != nil:
+				err = e
+			case len(os.Args) > 2 && os.Args[2] == "edit":
+				fmt.Print(app.EditDesktopEntry(exe))
+			default:
 				fmt.Print(app.DesktopEntry(exe))
 			}
-			err = e
 		default:
 			err = fmt.Errorf("unknown command %q; screen-cam --help lists them", os.Args[1])
 		}
@@ -76,10 +82,14 @@ func usage() string {
 	for _, a := range app.Actions {
 		fmt.Fprintf(&b, "  screen-cam %-13s %s\n", a.Name, a.Does)
 	}
-	b.WriteString("\nFor checks and installing:\n" +
+	b.WriteString("\nWhether or not it is running:\n" +
+		"  screen-cam edit FILE     annotate an image in a window; without FILE, asks for one\n" +
+		"  screen-cam edit --clipboard\n" +
+		"                           the same for the image on the clipboard\n" +
+		"\nFor checks and installing:\n" +
 		"  screen-cam follow        a frame that follows the mouse, no tray (-help for options)\n" +
 		"  screen-cam pattern       colour bars on the camera (-help for options)\n" +
-		"  screen-cam desktop-entry print the menu entry\n" +
+		"  screen-cam desktop-entry print the menu entry; with edit, the one for Open With\n" +
 		"  screen-cam --version\n")
 	return b.String()
 }

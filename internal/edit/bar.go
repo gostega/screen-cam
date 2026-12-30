@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 
 	"github.com/gostega/screen-cam/internal/ink"
 	"github.com/gostega/screen-cam/internal/markup"
@@ -34,12 +35,31 @@ type button struct {
 	at  image.Rectangle
 }
 
+// barKind is what a bar has beyond the usual buttons: dots to drag it by, and
+// the button that moves the picture to a window.
+type barKind struct{ grip, window bool }
+
+// barState is what the bar's look depends on.
+type barState struct {
+	tool, hover Command
+	colour      int
+	undo, redo  bool
+}
+
+func (e *Editor) barState() barState {
+	return barState{e.Tool, e.hover, e.Colour, e.Doc.CanUndo(), e.Doc.CanRedo()}
+}
+
 // layout places the buttons, and returns the lines between groups and the
 // bar's size.
-func layout(grip bool) (bs []button, lines []int, size image.Point) {
+func layout(k barKind) (bs []button, lines []int, size image.Point) {
 	x := barPad
-	if grip {
+	if k.grip {
 		x += gripW
+	}
+	groups := groups
+	if k.window {
+		groups = slices.Insert(slices.Clone(groups), len(groups)-1, []Command{ToWindow})
 	}
 	for i, g := range groups {
 		if i > 0 {
@@ -60,11 +80,11 @@ func layout(grip bool) (bs []button, lines []int, size image.Point) {
 }
 
 // barSize is the toolbar's size.
-func barSize(grip bool) image.Point { _, _, s := layout(grip); return s }
+func barSize(k barKind) image.Point { _, _, s := layout(k); return s }
 
 // ButtonAt is the command of the button at p on the bar, or None.
 func (e *Editor) ButtonAt(p image.Point) Command {
-	bs, _, _ := layout(e.Grip)
+	bs, _, _ := layout(e.bar)
 	for _, b := range bs {
 		if p.In(b.at) {
 			return b.cmd
@@ -79,7 +99,8 @@ func label(c Command) string {
 		ToolText: "Text (T)", ToolNumber: "Number (N)", ToolPixelate: "Pixelate (P)", ToolHighlight: "Highlight (H)",
 		Colour0: "Red", Colour1: "Blue", Colour2: "Green", Colour3: "Black",
 		Undo: "Undo (Ctrl+Z)", Redo: "Redo (Ctrl+Shift+Z)",
-		Copy: "Copy (Ctrl+C)", Save: "Save (Ctrl+S)", Close: "Close (Esc)",
+		ToWindow: "Open in the editor window",
+		Copy:     "Copy (Ctrl+C)", Save: "Save (Ctrl+S)", Close: "Close (Esc)",
 	}[c]
 }
 
@@ -94,13 +115,13 @@ var (
 
 // Bar draws the toolbar as it stands.
 func (e *Editor) Bar() *image.RGBA {
-	bs, lines, size := layout(e.Grip)
+	bs, lines, size := layout(e.bar)
 	img := image.NewRGBA(image.Rectangle{Max: size})
 	fill(img, img.Bounds(), barBG)
 	for _, x := range lines {
 		fill(img, image.Rect(x, barPad+5, x+1, barPad+btnH-5), barLine)
 	}
-	if e.Grip {
+	if e.bar.grip {
 		for y := barPad + 7; y < barPad+btnH-6; y += 5 {
 			fill(img, image.Rect(barPad+3, y, barPad+5, y+2), iconFG)
 			fill(img, image.Rect(barPad+8, y, barPad+10, y+2), iconFG)
@@ -206,6 +227,10 @@ func icon(img *image.RGBA, cmd Command, at image.Point, c color.Color) {
 		line(17, 8, 8, 8)
 		arc(8, 12, 4, 270, 90)
 		line(8, 16, 11, 16)
+	case ToWindow:
+		line(9, 5, 3, 5, 3, 17, 15, 17, 15, 11)
+		line(9, 11, 17, 3)
+		line(12, 3, 17, 3, 17, 8)
 	case Copy:
 		line(7, 7, 17, 7, 17, 17, 7, 17, 7, 7)
 		line(13, 7, 13, 3, 3, 3, 3, 13, 7, 13)
@@ -218,4 +243,9 @@ func icon(img *image.RGBA, cmd Command, at image.Point, c color.Color) {
 		line(15, 5, 5, 15)
 	}
 	s.Fill(img, c)
+}
+
+// copyTo draws img on dst with its top left corner at at.
+func copyTo(dst, img *image.RGBA, at image.Point) {
+	draw.Draw(dst, img.Bounds().Add(at), img, img.Bounds().Min, draw.Src)
 }
