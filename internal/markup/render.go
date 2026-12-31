@@ -80,11 +80,12 @@ type Item struct {
 }
 
 // Items is marks in the order they are drawn, numbers counted. Pixelated
-// areas come first, so they hide only the picture and never another mark, and
-// a highlight tints the picture under the lines and text.
+// areas and black boxes come first, so they hide only the picture and never
+// another mark, and a highlight tints the picture under the lines and text. A
+// black box is over every pixelated area, which would show through as colours.
 func Items(marks []Mark) []Item {
 	out := make([]Item, 0, len(marks))
-	for l := 0; l <= 2; l++ {
+	for l := 0; l <= 3; l++ {
 		n := 0
 		for _, m := range marks {
 			it := Item{Mark: m}
@@ -104,10 +105,12 @@ func layer(k Kind) int {
 	switch k {
 	case Pixelate:
 		return 0
-	case Highlight:
+	case Blackout:
 		return 1
+	case Highlight:
+		return 2
 	}
-	return 2
+	return 3
 }
 
 // Extent is the mark's own area, which a selection goes round.
@@ -115,6 +118,9 @@ func (m Mark) Extent() image.Rectangle {
 	switch m.Kind {
 	case Number:
 		return image.Rectangle{Min: m.From, Max: m.From}.Inset(-numberR)
+	case Line:
+		r := m.Rect()
+		return image.Rect(r.Min.X, r.Min.Y-2, r.Max.X, r.Min.Y+2)
 	case Text:
 		return image.Rect(m.From.X, m.From.Y-TextAscent, m.From.X+TextWidth(m.Text), m.From.Y+TextDescent)
 	}
@@ -124,7 +130,7 @@ func (m Mark) Extent() image.Rectangle {
 // Paints is every pixel drawing the mark can change.
 func (m Mark) Paints() image.Rectangle {
 	switch m.Kind {
-	case Pixelate, Highlight:
+	case Pixelate, Highlight, Blackout:
 		return m.Rect()
 	case Arrow:
 		return m.Rect().Inset(-arrowReach)
@@ -158,6 +164,11 @@ func (d *Doc) paint(dst *image.RGBA, it Item) {
 		d.pixelate(dst, r)
 	case Highlight:
 		tint(dst, r)
+	case Blackout:
+		draw.Draw(dst, r, image.Black, image.Point{}, draw.Src)
+	case Line: // as thick as a box's lines, and as crisp
+		draw.Draw(dst, image.Rect(r.Min.X-1, r.Min.Y-3, r.Max.X+1, r.Min.Y+3), image.NewUniform(white), image.Point{}, draw.Src)
+		draw.Draw(dst, image.Rect(r.Min.X, r.Min.Y-2, r.Max.X, r.Min.Y+2), image.NewUniform(c), image.Point{}, draw.Src)
 	case Box:
 		// Whole pixels, so straight lines stay crisp.
 		frame(dst, r, 3, 3, white)

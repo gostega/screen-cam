@@ -23,7 +23,7 @@ const (
 
 // groups is the bar, left to right.
 var groups = [][]Command{
-	{ToolSelect, ToolArrow, ToolBox, ToolCircle, ToolText, ToolNumber, ToolPixelate, ToolHighlight},
+	{ToolSelect, ToolArrow, ToolLine, ToolBox, ToolCircle, ToolText, ToolNumber, ToolPixelate, ToolBlackout, ToolHighlight},
 	{Colour0, Colour1, Colour2, Colour3},
 	{Undo, Redo},
 	{ToggleFeed, ToggleMarkup},
@@ -128,6 +128,7 @@ func (e *Editor) label(c Command) string {
 	return map[Command]string{
 		ToolSelect: "Select (V)", ToolArrow: "Arrow (A)", ToolBox: "Box (B)", ToolCircle: "Circle (C)",
 		ToolText: "Text (T)", ToolNumber: "Number (N)", ToolPixelate: "Pixelate (P)", ToolHighlight: "Highlight (H)",
+		ToolLine: "Line (L)", ToolBlackout: "Black box (X)",
 		Colour0: "Red", Colour1: "Blue", Colour2: "Green", Colour3: "Black",
 		Undo: "Undo (Ctrl+Z)", Redo: "Redo (Ctrl+Shift+Z)",
 		ToWindow: "Open in the editor window",
@@ -237,6 +238,10 @@ func icon(img *image.RGBA, cmd Command, at image.Point, c color.Color) {
 	case ToolArrow:
 		line(4, 16, 16, 4)
 		line(9, 4, 16, 4, 16, 11)
+	case ToolLine:
+		line(2, 10, 18, 10)
+	case ToolBlackout:
+		block(3, 4, 17, 16)
 	case ToolBox:
 		line(3, 4, 17, 4, 17, 16, 3, 16, 3, 4)
 	case ToolCircle:

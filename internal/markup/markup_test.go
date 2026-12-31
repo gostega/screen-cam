@@ -127,6 +127,38 @@ func TestPixelateLosesTheDetail(t *testing.T) {
 	}
 }
 
+// Inside a black box nothing of the picture is left, whatever else is put on
+// it and in whichever order. A pixelated area would show its colours.
+func TestBlackoutHidesEverything(t *testing.T) {
+	box := Mark{Kind: Blackout, From: pt(150, 120), To: pt(40, 30)}
+	pix, high := Mark{Kind: Pixelate, From: pt(20, 20), To: pt(200, 150)}, Mark{Kind: Highlight, From: pt(20, 20), To: pt(200, 150)}
+	for _, ms := range [][]Mark{{box}, {box, pix}, {pix, box}, {box, high}, {high, box}, {box, pix, high}} {
+		d := New(picture(300, 200))
+		for _, m := range ms {
+			d.Add(m)
+		}
+		img := d.Picture()
+		r := box.Rect()
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if c := img.RGBAAt(x, y); c != (color.RGBA{0, 0, 0, 0xff}) {
+					t.Fatalf("%+v: %v is left at %d,%d", ms, c, x, y)
+				}
+			}
+		}
+		if img.RGBAAt(r.Max.X, r.Min.Y) == (color.RGBA{0, 0, 0, 0xff}) {
+			t.Error("it is drawn past its edge")
+		}
+	}
+	// The other marks go over it.
+	d := New(picture(300, 200))
+	d.Add(Mark{Kind: Arrow, From: pt(0, 75), To: pt(140, 75)})
+	d.Add(box)
+	if d.Picture().RGBAAt(60, 75) != Colours[0] {
+		t.Error("an older arrow is hidden by it")
+	}
+}
+
 func TestHighlightKeepsTextReadable(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 40, 40))
 	for i := range img.Pix {
@@ -175,7 +207,7 @@ func TestRenderInParts(t *testing.T) {
 	for range 300 {
 		d := New(picture(300, 200))
 		for range 1 + rng.IntN(6) {
-			d.Add(Mark{Kind: Kind(rng.IntN(7)), From: at(), To: at(), Colour: rng.IntN(4), Text: "Wjgé 1"})
+			d.Add(Mark{Kind: Kind(rng.IntN(int(Blackout) + 1)), From: at(), To: at(), Colour: rng.IntN(4), Text: "Wjgé 1"})
 		}
 		whole := d.Picture()
 		a, b := at(), at()
@@ -226,6 +258,7 @@ func TestSample(t *testing.T) {
 		{Kind: Arrow, From: pt(250, 160), To: pt(262, 160)}, {Kind: Box, From: pt(300, 140), To: pt(410, 200), Colour: 3},
 		{Kind: Text, From: pt(220, 250), Text: "then press this (é, ß, €)"}, {Kind: Text, From: pt(450, 280), Text: "on dark", Colour: 3},
 		{Kind: Number, From: pt(270, 30)}, {Kind: Number, From: pt(440, 70)},
+		{Kind: Line, From: pt(20, 134), To: pt(240, 134)}, {Kind: Line, From: pt(440, 130), To: pt(610, 130), Colour: 2}, {Kind: Blackout, From: pt(30, 190), To: pt(130, 215)},
 	} {
 		d.Add(m)
 	}

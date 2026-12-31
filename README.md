@@ -108,9 +108,11 @@ clipboard straight away.
 |---|---|
 | `V` | select a mark: drag to move it, `Delete` to remove it |
 | `A` `B` `C` | arrow, box, circle; hold `Shift` for a straight arrow, a square or a true circle |
+| `L` | line, always level |
 | `T` | text: click, type, then `Enter` |
 | `N` | number: each click puts down the next one |
 | `P` | pixelate an area |
+| `X` | black box: hide an area completely |
 | `H` | highlight an area |
 
 `Ctrl+Z` undoes and `Ctrl+Shift+Z` redoes. `Ctrl+C` copies the marked picture
@@ -119,8 +121,8 @@ copies and closes. `Esc` closes, and asks for a second `Esc` if that would lose
 marks.
 
 Until you copy the marked picture, the clipboard still holds the original,
-without your pixelation. Pixelating something short, such as a PIN, isn't a
-guarantee that nobody can work it out.
+without anything you hid. Use the black box for anything short, such as a PIN:
+pixelation can sometimes be worked out, and a black box can't.
 
 To mark up every screenshot, turn on **Preferences ▸ Annotate every screenshot**.
 The editor then opens after `Ctrl+Alt+X`, which still saves the unmarked picture
@@ -144,7 +146,7 @@ turns the feed on and off, as `Ctrl+Alt+C` does. The pencil on a screen shows or
 hides your marks on the feed. A call never sees the toolbar.
 
 **To hide something before a call sees it,** annotate with the feed off, pixelate
-it, then press the camera button. The first picture the call gets has it hidden.
+it or put a black box over it, then press the camera button. The first picture the call gets has it hidden.
 
 If you start annotating while live, the feed pauses, and your marks stay private
 until you press the pencil button.

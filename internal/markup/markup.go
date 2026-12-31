@@ -1,6 +1,6 @@
-// Package markup is a picture with marks on it: arrows, boxes, circles, text,
-// numbers, pixelated areas and highlights (docs/design.md §Annotating a
-// screenshot). It keeps the original picture untouched, so any mark can be
+// Package markup is a picture with marks on it: arrows, lines, boxes, circles,
+// text, numbers, pixelated and blacked out areas, and highlights
+// (docs/design.md §Annotating a screenshot). It keeps the original picture untouched, so any mark can be
 // moved, deleted or undone, and knows nothing about windows or input.
 package markup
 
@@ -23,9 +23,11 @@ const (
 	Number
 	Pixelate
 	Highlight
+	Line     // level, so To.Y is From.Y
+	Blackout // a solid black box
 )
 
-// Colours are the ones an arrow, box, circle or text can have (A2).
+// Colours are the ones an arrow, line, box, circle or text can have (A2).
 var Colours = [4]color.RGBA{
 	{0xff, 0x4a, 0x3a, 0xff}, // red, as the frame
 	{0x1f, 0x6f, 0xd6, 0xff},
@@ -131,7 +133,7 @@ func (m Mark) hit(p image.Point) bool {
 	r := m.Rect()
 	x, y := float64(p.X), float64(p.Y)
 	switch m.Kind {
-	case Arrow:
+	case Arrow, Line:
 		return fromLine(p, m.From, m.To) <= reach+2
 	case Box:
 		return p.In(r.Inset(-reach)) && !(r.Dx() > 2*reach && r.Dy() > 2*reach && p.In(r.Inset(reach)))
@@ -170,7 +172,7 @@ func (d *Doc) State() State { return State{d.marks, d.undo, d.redo} }
 func (d *Doc) Restore(s State) error {
 	for _, ms := range append(append([][]Mark{s.Marks}, s.Undo...), s.Redo...) {
 		for _, m := range ms {
-			if m.Kind < Arrow || m.Kind > Highlight || m.Colour < 0 || m.Colour >= len(Colours) {
+			if m.Kind < Arrow || m.Kind > Blackout || m.Colour < 0 || m.Colour >= len(Colours) {
 				return fmt.Errorf("unknown mark %+v", m)
 			}
 		}

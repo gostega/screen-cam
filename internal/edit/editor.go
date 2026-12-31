@@ -27,6 +27,8 @@ const (
 	ToolNumber
 	ToolPixelate
 	ToolHighlight
+	ToolLine
+	ToolBlackout
 	Colour0
 	Colour1
 	Colour2
@@ -57,6 +59,7 @@ const (
 var kinds = map[Command]markup.Kind{
 	ToolArrow: markup.Arrow, ToolBox: markup.Box, ToolCircle: markup.Circle, ToolText: markup.Text,
 	ToolNumber: markup.Number, ToolPixelate: markup.Pixelate, ToolHighlight: markup.Highlight,
+	ToolLine: markup.Line, ToolBlackout: markup.Blackout,
 }
 
 // slip is how far the mouse must go to draw something, so that a click with a
@@ -323,6 +326,9 @@ func (e *Editor) Move(p image.Point, shift bool) {
 	if shift {
 		p = constrain(d.mark, p, e.Doc.Bounds())
 	}
+	if d.mark.Kind == markup.Line {
+		p.Y = d.mark.From.Y
+	}
 	d.mark.To = p
 	d.moved = math.Hypot(float64(p.X-d.mark.From.X), float64(p.Y-d.mark.From.Y)) > slip
 }
@@ -362,6 +368,9 @@ func constrain(m markup.Mark, p image.Point, b image.Rectangle) image.Point {
 	}
 	abs := func(v int) int { return v * sign(v) }
 	sx, sy := sign(d.X), sign(d.Y)
+	if m.Kind == markup.Line { // level already
+		return p
+	}
 	if m.Kind == markup.Arrow {
 		if abs(d.X) > 2*abs(d.Y) {
 			return image.Pt(p.X, m.From.Y)
