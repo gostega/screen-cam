@@ -171,6 +171,9 @@ func TestOverlaysStayOutOfTheCamera(t *testing.T) {
 		}
 		// A slow desktop makes few new pictures however still the frame is.
 		if still == 0 {
+			if fresh == 0 {
+				t.Fatal("no picture was new, so this can't tell whether the camera keeps up")
+			}
 			still = float64(fresh) / float64(f)
 		} else if part := float64(fresh) / float64(f); part < still/10 {
 			t.Errorf("%s: only %d of %d pictures were new", name, fresh, f)
