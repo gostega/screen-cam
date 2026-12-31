@@ -165,7 +165,25 @@ func TestClear(t *testing.T) {
 	if first > 100*time.Millisecond {
 		t.Errorf("on a dark page, with the lamp in view, it took %v", first)
 	}
+	// Just the corner of the lamp's old place in the frame, still there.
+	b := u.lamp.box
+	u.SetLamp(draw.NoFeed, "", true)
+	r.X, r.Y = b[0]+b[2]-1, b[1]+b[3]-1
+	u.Move(r)
+	colour = 0xff4a3a
+	corner := window(r.X, r.Y, 1, 1)
+	xproto.MapWindow(u.c, corner)
+	u.c.Sync()
+	for start := time.Now(); time.Since(start) < 300*time.Millisecond; time.Sleep(5 * time.Millisecond) {
+		if u.Clear(r) {
+			t.Error("it doesn't wait for the corner of the lamp to go")
+			break
+		}
+	}
+	xproto.DestroyWindow(u.c, corner)
 	u.SetOutline(true)
+	r.X, r.Y = 600, 400
+	move(0)
 
 	// Switched off, the outline has nothing to show for it, and the places
 	// outside the frame must still count once the frame covers them.

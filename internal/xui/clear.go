@@ -250,12 +250,13 @@ func (u *UI) showing(looks []look) int {
 	return n
 }
 
-// ours is whether a pixel, blue first, has an overlay's colour: one of the dark
-// bars, or red, or the white that the outline flashes.
+// ours is whether a pixel, blue first, has an overlay's colour: red, as the
+// corners of a dark bar are too, or that bar's own, or the white that the
+// outline flashes.
 func ours(px []byte, dark, flash bool) bool {
 	b, g, r := int(px[0]), int(px[1]), int(px[2])
 	// Roughly, because a compositor can tint them.
-	return dark && max(r, g, b) < 0x40 || !dark && r > 0x90 && max(g, b) < r/2 || flash && r > 0xd0
+	return r > 0x90 && max(g, b) < r/2 || dark && max(r, g, b) < 0x40 || flash && r > 0xd0
 }
 
 // lingers is whether any of an overlay still shows where it was, inside r. It
