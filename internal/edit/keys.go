@@ -30,7 +30,7 @@ type Key struct {
 // letters choose a tool.
 var letters = map[rune]Command{
 	'v': ToolSelect, 'a': ToolArrow, 'b': ToolBox, 'c': ToolCircle, 't': ToolText,
-	'n': ToolNumber, 'p': ToolPixelate, 'h': ToolHighlight,
+	'n': ToolNumber, 'p': ToolPixelate, 'h': ToolHighlight, 'l': ToolLine, 'x': ToolBlackout,
 }
 
 // Key handles a key press: typing while text is being added, a command

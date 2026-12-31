@@ -296,7 +296,7 @@ func TestEditorWindow(t *testing.T) {
 	t.Cleanup(func() { cmd.Process.Kill() })
 
 	w := d.window("plan.jpg - Screen Cam")
-	if w.Dx() != 640 || w.Dy() != 522 {
+	if w.Dx() != 656 || w.Dy() != 522 {
 		t.Errorf("the window is %v", w.Size())
 	}
 	if comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", cmd.Process.Pid)); string(comm) != editorComm+"\n" {
@@ -304,7 +304,7 @@ func TestEditorWindow(t *testing.T) {
 	}
 	d.fake(xproto.MotionNotify, 0, w.Min.X+300, w.Min.Y+300) // no window manager: the keyboard follows the mouse
 	d.wait("the original on the clipboard", func() bool { p := d.pasted(); return p != nil && p.Bounds().Dx() == 600 })
-	pic := w.Min.Add(image.Pt(20, 66+(522-66-24-400)/2)) // the picture's corner, centred
+	pic := w.Min.Add(image.Pt((656-600)/2, 66+(522-66-24-400)/2)) // the picture's corner, centred
 	on := func(x, y int) image.Point { return pic.Add(image.Pt(x, y)) }
 
 	// ---- draw, and Ctrl+S twice ----
@@ -498,9 +498,9 @@ func (d *desk) app() (*App, xproto.Window) {
 
 // The buttons on the bar under app's frame, 6 below it.
 var (
-	feedButton   = image.Pt(697+493, 886+20)
-	markupButton = image.Pt(697+527, 886+20)
-	toWindow     = image.Pt(697+568, 886+20)
+	feedButton   = image.Pt(697+561, 886+20)
+	markupButton = image.Pt(697+595, 886+20)
+	toWindow     = image.Pt(697+636, 886+20)
 )
 
 // TestAnnotateMovesToAWindow goes from the frame to a window, by the button

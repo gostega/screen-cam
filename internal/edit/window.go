@@ -17,8 +17,8 @@ import (
 
 const (
 	barH    = btnH + 2*barPad
-	noteH   = 24 // the line at the bottom
-	windowW = 640
+	noteH   = 24  // the line at the bottom
+	windowW = 656 // the toolbar just fits
 	windowH = 420 // the smallest it can be, with room for the File menu
 
 	// The largest a window opens. A bigger picture is scaled to fit.

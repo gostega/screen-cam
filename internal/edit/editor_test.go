@@ -44,7 +44,7 @@ func TestEachToolDraws(t *testing.T) {
 	for i, k := range []struct {
 		key  string
 		kind markup.Kind
-	}{{"a", markup.Arrow}, {"B", markup.Box}, {"c", markup.Circle}, {"p", markup.Pixelate}, {"h", markup.Highlight}} {
+	}{{"a", markup.Arrow}, {"B", markup.Box}, {"c", markup.Circle}, {"p", markup.Pixelate}, {"h", markup.Highlight}, {"x", markup.Blackout}} {
 		typeIn(e, k.key)
 		stroke(e, pt(50, 50), pt(150, 120))
 		ms := e.Doc.Marks()
@@ -62,11 +62,37 @@ func TestEachToolDraws(t *testing.T) {
 	e.Key(Key{Sym: symBackspace})
 	e.Key(Key{Sym: symReturn})
 	ms := e.Doc.Marks()
-	if len(ms) != 7 || ms[5].Kind != markup.Number || ms[6].Text != "abc n" {
-		t.Errorf("the number and text are %+v", ms[5:])
+	if len(ms) != 8 || ms[6].Kind != markup.Number || ms[7].Text != "abc n" {
+		t.Errorf("the number and text are %+v", ms[6:])
 	}
 	if e.Closed {
 		t.Error("Enter closed the editor while finishing text")
+	}
+}
+
+// However it is dragged, a line stays level, and moving it keeps it so.
+func TestLineIsLevel(t *testing.T) {
+	e := newTest()
+	typeIn(e, "l")
+	for _, shift := range []bool{false, true} {
+		e.Press(pt(200, 100))
+		e.Move(pt(320, 260), shift)
+		e.Release(pt(90, 30), shift)
+	}
+	stroke(e, pt(200, 100), pt(201, 190)) // no longer than a click
+	ms := e.Doc.Marks()
+	if len(ms) != 2 {
+		t.Fatalf("the marks are %+v", ms)
+	}
+	for _, m := range ms {
+		if m.Kind != markup.Line || m.From != pt(200, 100) || m.To != pt(90, 100) {
+			t.Errorf("the line is %+v", m)
+		}
+	}
+	typeIn(e, "v")
+	stroke(e, pt(150, 104), pt(170, 144)) // picked up a little below it
+	if m := e.Doc.Marks()[1]; m.From != pt(220, 140) || m.To != pt(110, 140) {
+		t.Errorf("moved, the line is %+v", m)
 	}
 }
 
@@ -228,7 +254,7 @@ func TestRefreshShowsEverything(t *testing.T) {
 			case 4:
 				e.Release(at(), false)
 			case 5:
-				typeIn(e, string("vabctnph"[rng.IntN(8)]))
+				typeIn(e, string("vabctnphlx"[rng.IntN(10)]))
 			case 6:
 				e.Do(Command(rng.IntN(int(Delete)-int(Undo)+1)) + Undo)
 			case 7:

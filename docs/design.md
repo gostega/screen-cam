@@ -126,9 +126,8 @@ editor. everything looks and feels good and natural."*
   strong. I'd like to have the option to save over the original, but as a
   conscious choice like 'file > save (overwrite original)' with no shortcut
   key"*. So Ctrl+S still saves a copy, and the File menu gets a separate item.
-- **Later:** crop ("lower priority"), and a solid black box beside pixelate
-  ("having both is good in certain circumstances, but for now pixelate is the
-  more important one").
+- **Later:** crop ("lower priority"). A solid black box beside pixelate was put
+  off too, and has since been added (issue #24).
 - **A8 changes the spec:** its non-goal is now overlays other than the user's
   own markup on a frozen picture.
 
@@ -144,6 +143,13 @@ Choices made while building:
   gives the focus back when it closes.
 - **While annotating, only the camera shortcut works.** Anything that moves or
   resizes the frame is ignored, and a command from another launch is refused.
+- **The black box has no colours and no edge** (issue #24). It is there to hide,
+  so nothing of the picture shows through it: it is drawn over every pixelated
+  area, whichever came first. Other marks go on top of it.
+- **What is under a black box is left out of the pixelation round it.** A block
+  that reaches out from under the box would otherwise show its average colour.
+- **The line is always level** (issue #36), with or without Shift. An arrow can
+  go at any angle.
 - **Pixelate blocks are at least 14 pixels**, and up to 32 for a tall area,
   because tall usually means large text. They average the original picture only.
 - **A bar that has to lie over the picture has a grip** to drag it by. It was
