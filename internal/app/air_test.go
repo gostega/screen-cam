@@ -6,9 +6,21 @@ import (
 	"image/color"
 	"image/draw"
 	"testing"
-
-	"github.com/gostega/screen-cam/internal/frame"
 )
+
+// aired is what the camera shows of an onAir.
+type aired struct {
+	*toCamera
+	copy airedCopy
+}
+
+func (o *onAir) draw(a *aired) bool {
+	p := o.latest(&a.copy)
+	if p != nil {
+		a.render(p)
+	}
+	return p != nil
+}
 
 func TestOnAir(t *testing.T) {
 	const w, h = 320, 180 // four camera pixels to each
@@ -19,7 +31,7 @@ func TestOnAir(t *testing.T) {
 	luma := func(a *aired, x, y int) byte { return a.out.Buf[y*4*OutW+x*4] }
 
 	var o onAir
-	a := &aired{out: frame.NewI420(OutW, OutH)}
+	a := &aired{toCamera: newToCamera("")}
 	if o.draw(a) {
 		t.Fatal("drew a picture before there was one")
 	}
@@ -45,7 +57,7 @@ func TestOnAir(t *testing.T) {
 	o.set(pic, secret)
 	o.draw(a)
 	part := bytes.Clone(a.out.Buf)
-	b := &aired{out: frame.NewI420(OutW, OutH)}
+	b := &aired{toCamera: newToCamera("")}
 	var whole onAir
 	whole.set(pic, pic.Bounds())
 	whole.draw(b)

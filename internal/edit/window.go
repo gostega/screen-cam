@@ -1,18 +1,16 @@
 package edit
 
 import (
-	"bytes"
 	"fmt"
 	"image"
-	"image/png"
 	"slices"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/xproto"
 
 	"github.com/gostega/screen-cam/internal/config"
-	appdraw "github.com/gostega/screen-cam/internal/draw"
 	"github.com/gostega/screen-cam/internal/markup"
+	"github.com/gostega/screen-cam/internal/wm"
 )
 
 const (
@@ -98,7 +96,8 @@ func OpenWindow(ed *Editor, name string, inFile bool) (*Window, error) {
 		xproto.WindowClassInputOutput, d.visual, xproto.CwBackPixel|xproto.CwEventMask, []uint32{0x222a2e,
 			xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskPointerMotion | xproto.EventMaskLeaveWindow |
 				xproto.EventMaskKeyPress | xproto.EventMaskExposure | xproto.EventMaskStructureNotify})
-	w.describe()
+	w.wmDel = wm.Describe(d.c, w.win)
+	wm.Smallest(d.c, w.win, windowW, windowH)
 	w.redraw()
 	if err := xproto.MapWindowChecked(d.c, w.win).Check(); err != nil {
 		d.c.Close()
@@ -113,41 +112,6 @@ func openSize(pic, screen image.Point) image.Point {
 		return max(least, min(pic+chrome+2*margin, most, screen*85/100))
 	}
 	return image.Pt(fit(pic.X, 0, windowW, openW, screen.X), fit(pic.Y, menuH+barH+noteH, windowH, openH, screen.Y))
-}
-
-// describe tells the window manager what the window is.
-func (w *Window) describe() {
-	c := w.c
-	bytes32 := func(vs ...uint32) []byte {
-		b := make([]byte, 4*len(vs))
-		for i, v := range vs {
-			xgb.Put32(b[4*i:], v)
-		}
-		return b
-	}
-	set := func(prop, kind xproto.Atom, format byte, data []byte) {
-		xproto.ChangeProperty(c, xproto.PropModeReplace, w.win, prop, kind, format, uint32(len(data)*8/int(format)), data)
-	}
-	w.wmDel = w.atom("WM_DELETE_WINDOW")
-	set(w.atom("WM_PROTOCOLS"), xproto.AtomAtom, 32, bytes32(uint32(w.wmDel)))
-	set(xproto.AtomWmClass, xproto.AtomString, 8, []byte("screen-cam\x00Screen Cam\x00"))
-	set(w.atom("_NET_WM_WINDOW_TYPE"), xproto.AtomAtom, 32, bytes32(uint32(w.atom("_NET_WM_WINDOW_TYPE_NORMAL"))))
-	const inputHint, minSize = 1, 1 << 4
-	set(xproto.AtomWmHints, xproto.AtomWmHints, 32, bytes32(inputHint, 1, 1, 0, 0, 0, 0, 0, 0))
-	hints := make([]uint32, 18)
-	hints[0], hints[5], hints[6] = minSize, windowW, windowH
-	set(xproto.AtomWmNormalHints, xproto.AtomWmSizeHints, 32, bytes32(hints...))
-	if img, err := png.Decode(bytes.NewReader(appdraw.TrayIcon(false))); err == nil {
-		b := img.Bounds()
-		icon := []uint32{uint32(b.Dx()), uint32(b.Dy())}
-		for y := range b.Dy() {
-			for x := range b.Dx() {
-				r, g, bl, a := img.At(x, y).RGBA()
-				icon = append(icon, a>>8<<24|r>>8<<16|g>>8<<8|bl>>8)
-			}
-		}
-		set(w.atom("_NET_WM_ICON"), xproto.AtomCardinal, 32, bytes32(icon...))
-	}
 }
 
 // Say shows msg at the bottom of the window. Only before Run.
@@ -538,8 +502,7 @@ func (w *Window) redraw() {
 	w.drawn = now
 	if t := w.title(); t != w.titled {
 		w.titled = t
-		xproto.ChangeProperty(w.c, xproto.PropModeReplace, w.win, w.atom("_NET_WM_NAME"), w.atom("UTF8_STRING"), 8, uint32(len(t)), []byte(t))
-		xproto.ChangeProperty(w.c, xproto.PropModeReplace, w.win, xproto.AtomWmName, w.atom("UTF8_STRING"), 8, uint32(len(t)), []byte(t))
+		wm.Title(w.c, w.win, t)
 	}
 	if now.size != was.size || now.menu != was.menu || now.menu >= 0 && !pic.Empty() {
 		w.paintBar()

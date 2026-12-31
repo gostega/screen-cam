@@ -266,10 +266,27 @@ embarrassing if someone shares on camera something they didn't expect to"*.
   off.** Someone who presses Esc and then Ctrl+Alt+C to be sure would otherwise
   go live.
 - **The lamp stays lit if the desktop has animations switched off.**
-- **F8, sharing as a window** is issue #35. Tested in Chromium on a virtual
-  screen: a shared window stays live when covered and freezes when minimised.
+- **F8, sharing as a window** (issue #35), is built. See the next section.
 - **No mirror button.** Call apps mirror only your own preview, so flipping the
   picture here would show everyone else a mirror image.
+
+## The window to share (issue #35)
+
+- **One decision, two places to show it.** The camera loop chooses each picture
+  and gives the same one to the camera and the window, so the live feed's rules
+  can't differ between them. `TestFeedWindow` compares the two throughout.
+- **The window is the frame's size, and the user can't change it.** A call then
+  gets every pixel. It changes with the frame, and Chromium follows that during a
+  share. Under 320×180 the picture sits in the middle of the window.
+- **No minimise button, and a notification if it is minimised anyway.** Chromium
+  freezes a minimised window on its last picture. Covered, it stays live. A
+  desktop can still minimise it from the taskbar or with "show desktop".
+- **It works without the camera device.** Closing it then turns the feed off,
+  because nothing is left to show it.
+- **Drawn whole, off the screen first**, so a call never gets half a picture.
+- **Full screen is about 20 to 30 pictures a second** at 2560×1440 on a virtual
+  display. Shared memory would be faster, if that turns out to be too few.
+- **Not tried:** Firefox and Zoom's own app.
 
 ## Session reports
 

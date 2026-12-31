@@ -45,6 +45,8 @@ against codes shown on screen. Pure Go, X11 only.
 - `internal/edit` — the annotation editor: tools, keys and toolbar, and the
   windows that show it: in place on the screen (`inplace.go`), and an ordinary
   one with a menu and zoom (`window.go`, `menu.go`, `view.go`).
+- `internal/feedwin` — the window to share in a call. It only displays what the
+  camera loop gives it. `internal/wm` describes ordinary windows to the desktop.
 - `internal/config` — config.json and presets.json, key parsing.
 - `internal/draw` — tray icons, tag text, the off card.
 - `internal/capture` — X11 connection, pointer, `GetImage`.

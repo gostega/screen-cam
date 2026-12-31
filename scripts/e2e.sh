@@ -40,7 +40,7 @@ compositor() { # name, command, tests
   '" >"$OUT/$1.log" 2>&1
 }
 OVERLAYS="TestPanelNever|TestOverlaysStay|TestDrawnArea|TestNothingShades"
-EDITOR="TestAnnotate|TestEditor|TestDialogs|TestSaving|TestWindowAsks|TestMarkup"
+EDITOR="TestAnnotate|TestEditor|TestDialogs|TestSaving|TestWindowAsks|TestMarkup|TestFeedWindow"
 picom="picom --backend xrender --config /dev/null"
 muffin="dbus-run-session muffin --x11 --sm-disable"
 compositor picom-overlays "$picom" "$OVERLAYS" & P1=$!

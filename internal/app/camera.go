@@ -15,18 +15,50 @@ const OutW, OutH = 1280, 720
 // camera takes the pictures runCamera makes.
 type camera interface{ Write(i420 []byte) error }
 
-// runCamera writes a frame to the device every tick until stop closes:
-// the viewport while live, the off card while stopped (D5). It keeps the
-// device open the whole time so readers never see the stream end.
+// feedPic is one picture for the feed. It doesn't change once made.
+type feedPic struct {
+	bgra []byte
+	w, h int
+}
+
+// toCamera makes pictures the size the camera has.
+type toCamera struct {
+	out, off *frame.I420
+	scaler   *frame.Scaler
+	drawn    *feedPic // what is in out
+}
+
+func newToCamera(startKey string) *toCamera {
+	c := &toCamera{out: frame.NewI420(OutW, OutH), off: frame.NewI420(OutW, OutH)}
+	frame.NewScaler(OutW, OutH, c.off).Render(draw.BGRA(draw.OffCard(OutW, OutH, startKey)), OutW*4)
+	return c
+}
+
+// render is p for the camera. No picture is the off card.
+func (c *toCamera) render(p *feedPic) []byte {
+	if p == nil {
+		return c.off.Buf
+	}
+	if p != c.drawn {
+		if c.scaler == nil || !c.scaler.Matches(p.w, p.h) {
+			c.scaler = frame.NewScaler(p.w, p.h, c.out)
+		}
+		c.scaler.Render(p.bgra, p.w*4)
+		c.drawn = p
+	}
+	return c.out.Buf
+}
+
+// runCamera makes a picture for the feed every tick until stop closes: the
+// viewport while live, the off card while stopped (D5). It goes to the camera,
+// which stays open the whole time so readers never see the stream end, and to
+// the window if there is one. cam is nil if there is no camera.
 func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
-	out := frame.NewI420(OutW, OutH)
-	off := frame.NewI420(OutW, OutH)
-	frame.NewScaler(OutW, OutH, off).Render(draw.BGRA(draw.OffCard(OutW, OutH, a.cfg().Shortcuts.Toggle)), OutW*4)
-	var sc *frame.Scaler
-	was := false   // live, at the last tick
-	drawn := false // out holds a picture from this run of the camera
-	marked := aired{out: frame.NewI420(OutW, OutH)}
-	var last *frame.I420 // what to go on sending while the picture is held
+	out := newToCamera(a.cfg().Shortcuts.Toggle)
+	was := false         // live, at the last tick
+	var taken *feedPic   // the last live one from this run of the feed
+	var marks airedCopy  // the one being annotated, with its marks
+	var showing *feedPic // what the feed shows, or nil for the off card
 
 	tick := time.NewTicker(time.Second / time.Duration(a.cfg().FPS))
 	defer tick.Stop()
@@ -57,49 +89,39 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			}
 		}
 		a.grabMu.Unlock()
-		if !live {
-			drawn, last = false, nil
-		} else if hold {
-			switch annotating, markup, earlier := a.annotated(); {
-			case !annotating: // as it was, until the hold is over
-			case markup:
-				if a.air.draw(&marked) {
-					last = marked.out
-				}
-			case earlier && drawn:
-				last = out
-			default: // never the unmarked picture: it may be what is being hidden
-				last = nil
-			}
-		}
-		if !live || hold {
-			pic := off
-			if last != nil {
-				pic = last
-			}
-			if err := cam.Write(pic.Buf); err != nil {
-				a.cameraFailed(err)
-				return
-			}
-			continue
-		}
-		if err != nil {
+		switch annotating, markup, earlier := a.annotated(); {
+		case !live:
+			taken, showing = nil, nil
+		case !hold && err != nil:
 			continue // a transient X error; try again next frame
+		case !hold:
+			taken = &feedPic{img, r.W, r.H}
+			showing = taken
+		case !annotating: // as it was, until the hold is over
+		case markup:
+			if p := a.air.latest(&marks); p != nil {
+				showing = p
+			}
+		case earlier:
+			showing = taken
+		default: // never the unmarked picture: it may be what is being hidden
+			showing = nil
 		}
-		if sc == nil || !sc.Matches(r.W, r.H) {
-			sc = frame.NewScaler(r.W, r.H, out)
+		if cam != nil {
+			if err := cam.Write(out.render(showing)); err != nil {
+				a.cameraFailed(err)
+				cam, taken, showing = nil, nil, nil
+				continue
+			}
 		}
-		sc.Render(img, r.W*4)
-		drawn, last = true, out
-		if err := cam.Write(out.Buf); err != nil {
-			a.cameraFailed(err)
-			return
+		a.showInWindow(showing)
+		if live && !hold {
+			a.mu.Lock()
+			if a.sending == r { // else the camera has been off since
+				a.sent = r
+			}
+			a.mu.Unlock()
 		}
-		a.mu.Lock()
-		if a.sending == r { // else the camera has been off since
-			a.sent = r
-		}
-		a.mu.Unlock()
 	}
 }
 

@@ -20,6 +20,7 @@ const maxPresetSlots = 20
 // in the item titles: the tray protocol has no accelerator column.
 type tray struct {
 	status, toggle, selectArea, annotate  *systray.MenuItem
+	share                                 *systray.MenuItem
 	shot, openShots, shotsDir, hints      *systray.MenuItem
 	shotOnSelect, presetsBar, list        *systray.MenuItem
 	openImage, openClip, inWindow         *systray.MenuItem
@@ -66,6 +67,7 @@ func (a *App) buildTray() {
 	t.status = systray.AddMenuItem("", "")
 	t.status.Disable()
 	t.toggle = systray.AddMenuItem("", "")
+	t.share = systray.AddMenuItem("Open window to share", "")
 	t.selectArea = systray.AddMenuItem("", "")
 	t.shot = systray.AddMenuItem("", "")
 	t.annotate = systray.AddMenuItem("", "")
@@ -124,6 +126,8 @@ func (a *App) trayClicks() {
 		select {
 		case <-t.toggle.ClickedCh:
 			a.toggle()
+		case <-t.share.ClickedCh:
+			a.openFeedWindow()
 		case <-t.selectArea.ClickedCh:
 			a.selectArea()
 		case <-t.shot.ClickedCh:
@@ -213,7 +217,7 @@ func (a *App) trayUpdates() {
 func (a *App) updateTray() {
 	t := a.tray
 	a.mu.Lock()
-	live, pinned, camErr := a.live, a.pinned, a.camErr
+	live, pinned, camErr := a.live, a.pinned, a.noFeedLocked()
 	w, h, active := a.w, a.h, a.active
 	presets := append(a.presets[:0:0], a.presets...)
 	sc := a.conf.Shortcuts

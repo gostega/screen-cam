@@ -1101,13 +1101,14 @@ func TestSentMeansDelivered(t *testing.T) {
 	a.mu.Lock()
 	a.sent = viewport.Rect{}
 	a.mu.Unlock()
-	asked := 0
+	asked, stop := 0, make(chan struct{})
+	time.AfterFunc(500*time.Millisecond, func() { close(stop) })
 	a.runCamera(failing(func() {
 		asked++
 		if s := sent(); s.W > 0 {
 			t.Errorf("a picture counts as seen before the camera has it, at %v", s)
 		}
-	}), x, make(chan struct{})) // returns at the first failure
+	}), x, stop)
 	if asked != 1 {
 		t.Errorf("the camera was given %d pictures, not 1", asked)
 	}

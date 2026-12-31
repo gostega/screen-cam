@@ -174,7 +174,7 @@ func (a *App) do(words []string) error {
 	}
 	debugf("command %s", strings.Join(words, " "))
 	a.mu.Lock()
-	presets, camErr, annotating := len(a.presets), a.camErr, a.annotating
+	presets, camErr, annotating := len(a.presets), a.noFeedLocked(), a.annotating
 	a.mu.Unlock()
 	switch {
 	case annotating && name != "toggle":
