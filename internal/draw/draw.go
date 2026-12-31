@@ -110,9 +110,14 @@ func OffCard(w, h int, startKey string) *image.RGBA {
 			}
 		}
 	}
-	place("Screen Cam is off", 5, h/2-80, white)
+	// Smaller in a small window, with the same shape.
+	fit := func(s string, most int) int { return max(1, min(most, w*9/10/(7*len(s)))) }
+	title := "Screen Cam is off"
+	big := fit(title, 5)
+	place(title, big, h/2-16*big, white)
 	if startKey != "" {
-		place("Press "+startKey+" to start", 3, h/2+20, grey)
+		s := "Press " + startKey + " to start"
+		place(s, min(fit(s, 3), big), h/2+4*big, grey)
 	}
 	return img
 }

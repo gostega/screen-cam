@@ -161,6 +161,21 @@ When the frame fills the screen there is nowhere outside it for the lamp, so
 only the tray icon shows that you're live. To hide the lamp when you aren't
 annotating, turn off **Preferences ▸ Show live lamp**.
 
+### Share it as a window in a call
+
+Choose **Open window to share** in the tray menu, then pick **Screen Cam feed**
+under "Share a window" in the call. It shows what the camera shows, by the same
+rules, and it is usually sharper: it is always the frame's full size, where the
+camera is fixed at 1280×720. It works without the camera device too.
+
+- **Put it behind your other windows** if it is in the way. The call still gets
+  it. Don't minimise it: the call would go on seeing its last picture.
+- **Keep it out of the frame,** or the picture will have a picture of itself in it.
+- **To share a whole screen,** draw the frame over all of it. The window then has
+  to be on another screen, or completely behind other windows.
+
+Closing the window ends the share. The camera carries on.
+
 **Is your picture back to front?** Zoom and Teams mirror your own preview, not
 what everyone else sees. Turn off **Mirror my video** in their video settings.
 

@@ -18,6 +18,7 @@ import (
 	"github.com/gostega/screen-cam/internal/clipboard"
 	"github.com/gostega/screen-cam/internal/config"
 	"github.com/gostega/screen-cam/internal/edit"
+	"github.com/gostega/screen-cam/internal/feedwin"
 	"github.com/gostega/screen-cam/internal/v4l2"
 	"github.com/gostega/screen-cam/internal/viewport"
 	"github.com/gostega/screen-cam/internal/xui"
@@ -38,7 +39,8 @@ type App struct {
 	rect     viewport.Rect
 	screenW  int
 	screenH  int
-	camErr   error
+	camErr   error           // why there is no camera
+	feedWin  *feedwin.Window // the feed as a window to share, if it is open
 	tagTimer *time.Timer
 	badHints string // unknown names in "hints", last reported
 
@@ -72,6 +74,10 @@ type App struct {
 	tray                    *tray
 	trayDirty               chan struct{} // refresh -> trayUpdates
 	stopCam                 chan struct{}
+
+	// What the window last showed. Only the camera loop uses these.
+	shownIn *feedwin.Window
+	shown   *feedPic
 }
 
 // New loads the config and presets (writing defaults on first run).
@@ -147,20 +153,20 @@ func (a *App) cfg() config.Config {
 func (a *App) startCamera() {
 	x, err := capture.Connect()
 	if err == nil {
-		var cam *v4l2.Device
-		cam, err = v4l2.Open(a.cfg().Device, OutW, OutH)
-		if err == nil {
-			a.stopCam = make(chan struct{})
-			go a.runCamera(cam, x, a.stopCam)
+		var cam camera
+		if dev, e := v4l2.Open(a.cfg().Device, OutW, OutH); e == nil {
+			cam = dev
 		} else {
-			x.Close()
+			err = e // the window can still show the feed
 		}
+		a.stopCam = make(chan struct{})
+		go a.runCamera(cam, x, a.stopCam)
 	}
 	a.mu.Lock()
 	a.camErr = err
 	a.mu.Unlock()
 	if err != nil {
-		notify("Camera device unavailable", err.Error()+"\nSet up the v4l2loopback module (see the README), or close whatever else is writing to it, then restart Screen Cam.")
+		notify("Camera device unavailable", err.Error()+"\nSet up the v4l2loopback module (see the README), or close whatever else is writing to it, then restart Screen Cam. Until then you can choose Open window to share in the tray menu.")
 	}
 }
 
@@ -185,8 +191,7 @@ const tooSoon = time.Second
 
 func (a *App) toggle() {
 	a.mu.Lock()
-	if a.camErr != nil {
-		err := a.camErr
+	if err := a.noFeedLocked(); err != nil {
 		a.mu.Unlock()
 		notify("Camera device unavailable", err.Error())
 		return
@@ -229,7 +234,7 @@ func (a *App) selectPreset(i int) {
 	p := a.presets[i]
 	a.w, a.h, a.active, a.drawn = p.W, p.H, i, false
 	a.resizePinnedLocked()
-	startLive := !a.live && a.camErr == nil // a preset key also starts the camera
+	startLive := !a.live && a.noFeedLocked() == nil // a preset key also starts the camera
 	a.live = a.live || startLive
 	a.wentOff = false
 	a.waiting, a.helping = a.waiting && !a.live, a.helping && !a.live

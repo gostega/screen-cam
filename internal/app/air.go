@@ -1,10 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"image"
 	"sync"
-
-	"github.com/gostega/screen-cam/internal/frame"
 )
 
 // onAir is what the camera shows of a picture being annotated: the picture and
@@ -37,28 +36,24 @@ func (o *onAir) set(pic *image.RGBA, changed image.Rectangle) {
 	o.version++
 }
 
-// aired is a camera picture made from an onAir.
-type aired struct {
-	out     *frame.I420
-	scaler  *frame.Scaler
+// airedCopy is the last picture taken from an onAir.
+type airedCopy struct {
+	pic     *feedPic
 	version int
 }
 
-// draw brings a up to date, and returns false if there is nothing to show.
-func (o *onAir) draw(a *aired) bool {
+// latest is what to show, or nil if there is nothing. c saves copying it again
+// when it hasn't changed.
+func (o *onAir) latest(c *airedCopy) *feedPic {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.bgra == nil {
-		return false
+		return nil
 	}
-	if a.scaler == nil || !a.scaler.Matches(o.w, o.h) {
-		a.scaler, a.version = frame.NewScaler(o.w, o.h, a.out), 0
+	if c.pic == nil || c.version != o.version {
+		c.pic, c.version = &feedPic{bytes.Clone(o.bgra), o.w, o.h}, o.version
 	}
-	if a.version != o.version {
-		a.scaler.Render(o.bgra, o.w*4)
-		a.version = o.version
-	}
-	return true
+	return c.pic
 }
 
 // annotated is whether the frame is being annotated, whether the camera shows
@@ -76,7 +71,7 @@ func (a *App) toggleFeed() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
-	case a.camErr != nil:
+	case a.noFeedLocked() != nil:
 		return "Camera device unavailable"
 	case a.live:
 		return "The feed is on. The call sees this picture with your marks"
