@@ -25,13 +25,15 @@ import (
 type overlayWatcher struct {
 	frames, dirty, fresh atomic.Int64
 	last                 int
-	longest, held        int // most pictures in a row that were not new
+	longest, held        int          // most pictures in a row that were not new
+	inset                atomic.Int64 // how much of the picture's edge not to look at
 }
 
 func (w *overlayWatcher) Write(b []byte) error {
-	const x0, x1 = 170, 1110 // a 4:3 frame in a 16:9 picture has bars outside this
+	in := int(w.inset.Load())
+	x0, x1 := 160+in, 1120-in // a 4:3 frame in a 16:9 picture has bars outside this
 	odd, sum := 0, 0
-	for y := 4; y < OutH-4; y += 2 {
+	for y := in; y < OutH-in; y += 2 {
 		for x := x0; x < x1; x += 2 {
 			luma := b[y*OutW+x]
 			blue := b[OutW*OutH+(y/2)*(OutW/2)+x/2]
@@ -178,6 +180,7 @@ func TestOverlaysStayOutOfTheCamera(t *testing.T) {
 	})
 	a.onDrag(r, true)
 	n := 0
+	w.inset.Store(4) // rounded to whole pixels, it isn't quite 4:3
 	round("resized", func(dx, dy int) {
 		n++
 		f := 0.94

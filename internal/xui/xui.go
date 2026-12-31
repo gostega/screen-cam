@@ -96,6 +96,7 @@ type UI struct {
 	bare      bool // only the outline: the frame is being annotated
 	flashGen  int  // bumped by each Flash, so a newer one takes over
 	flashing  bool
+	flashedAt time.Time // when that last stopped
 	clearing  clearing
 	changed   []xproto.Window // placed anew by the layout under way
 
@@ -344,7 +345,9 @@ func (u *UI) Flash() {
 				xproto.ChangeWindowAttributes(u.c, w, xproto.CwBackPixel, []uint32{opaque | col})
 				xproto.ClearArea(u.c, false, w, 0, 0, 0, 0)
 			}
-			u.flashing = i < steps
+			if u.flashing = i < steps; !u.flashing {
+				u.flashedAt = time.Now()
+			}
 			u.mu.Unlock()
 			if i == 0 {
 				time.Sleep(150 * time.Millisecond) // hold white long enough to see

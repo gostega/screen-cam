@@ -15,6 +15,8 @@ import (
 // camera.
 func (a *App) annotate() {
 	shown := a.ui.Shown()
+	a.grabMu.Lock() // the camera has made up its mind about a picture
+	defer a.grabMu.Unlock()
 	a.mu.Lock()
 	if a.selecting || a.dragging || a.annotating {
 		a.mu.Unlock()
@@ -23,8 +25,12 @@ func (a *App) annotate() {
 	r := shown
 	if a.live && a.rect.W > 0 {
 		r = a.rect
-		if !a.pinned && a.sent.W > 0 {
-			r = a.sent // following, it has moved on since, to where no call has seen
+		if !a.pinned { // following, it has moved on since, to where no call has seen
+			if a.sending.W > 0 {
+				r = a.sending
+			} else if a.sent.W > 0 {
+				r = a.sent
+			}
 			a.rect = r
 		}
 	}

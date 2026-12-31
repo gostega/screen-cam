@@ -41,12 +41,12 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			fps = f
 			tick.Reset(time.Second / time.Duration(fps))
 		}
-		a.grabMu.Lock()
-		if !was {
+		free := a.grabMu.TryLock() // else a screenshot is waiting for the screen: hold the picture
+		if free && !was {
 			a.aim(x) // the frame can be up already, anywhere
 		}
-		r, live, hold := a.frameRect()
-		was = live
+		r, live, hold := a.frameRect(free)
+		was = live && free
 		var img []byte
 		var err error
 		if live && !hold {
@@ -55,8 +55,15 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			if !hold {
 				a.aim(x)
 			}
+			if img == nil {
+				a.mu.Lock()
+				a.sending = viewport.Rect{}
+				a.mu.Unlock()
+			}
 		}
-		a.grabMu.Unlock()
+		if free {
+			a.grabMu.Unlock()
+		}
 		if !live {
 			drawn, last = false, nil
 		} else if hold {
@@ -136,16 +143,16 @@ func (a *App) grabFor(x *capture.X, r viewport.Rect) ([]byte, error) {
 	return img, err
 }
 
-// frameRect is where the outline is, and so what the next picture is of. hold
-// means don't take one: an area is being drawn, and its outline could cross the
+// frameRect is where the outline is, and so what the next picture is of, if the
+// camera is free to take one. hold means don't take one: an area is being drawn, and its outline could cross the
 // frame, or the frame is being annotated. The camera must never see either.
-func (a *App) frameRect() (r viewport.Rect, live, hold bool) {
+func (a *App) frameRect(free bool) (r viewport.Rect, live, hold bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.live {
 		return viewport.Rect{}, false, false
 	}
-	if a.selecting || a.annotating {
+	if a.selecting || a.annotating || !free {
 		return a.rect, true, true
 	}
 	if r = a.ui.Shown(); r.W == 0 {

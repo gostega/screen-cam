@@ -13,8 +13,9 @@ const (
 	// clearLimit is the longest to wait for a compositor to redraw. Muffin
 	// drawing in software has been seen to need 460 ms.
 	clearLimit = 1500 * time.Millisecond
-	// blindLimit is the same once looking has proved useless, because
-	// something lies over every overlay: a few frames at 60 Hz.
+	// blindLimit is when to look at the old places instead, once looking at
+	// the new ones has proved useless because something lies over every
+	// overlay: a few frames at 60 Hz.
 	blindLimit = 50 * time.Millisecond
 	// partLimit is how long to wait for all of them to show. After that half
 	// will do: a menu may be lying over the others. One isn't enough, because
@@ -41,7 +42,8 @@ type clearing struct {
 // leftPlace is where an overlay was.
 type leftPlace struct {
 	placement
-	dark bool // which of the two kinds it is: a dark bar, or red
+	dark    bool // which of the two kinds it is: a dark bar, or red
+	outline bool // which may have been white, from a flash
 }
 
 // look is a pixel that an overlay covers now and none did before.
@@ -49,6 +51,7 @@ type look struct {
 	x, y    int
 	dark    bool
 	outline bool // which is another colour while it flashes
+	flash   bool // that colour counts as well
 }
 
 func (p placement) overlaps(r viewport.Rect) bool {
@@ -66,7 +69,7 @@ func (u *UI) isDark(w xproto.Window) bool {
 
 // wentFrom notes that w is no longer at old. Called with u.mu held.
 func (u *UI) wentFrom(w xproto.Window, old placement) {
-	u.clearing.left = append(u.clearing.left, leftPlace{old, u.isDark(w)})
+	u.clearing.left = append(u.clearing.left, leftPlace{old, u.isDark(w), slices.Contains(u.edges[:], w)})
 }
 
 // forget drops what must have gone by now, before the next move adds to it.
@@ -121,7 +124,7 @@ func (u *UI) lookFor(moved []xproto.Window) {
 			for _, x := range xs {
 				for _, y := range ys {
 					if !found && free(w, x, y) {
-						c.looks = append(c.looks, look{x, y, u.isDark(w), slices.Contains(u.edges[:], w)})
+						c.looks = append(c.looks, look{x: x, y: y, dark: u.isDark(w), outline: slices.Contains(u.edges[:], w)})
 						found = true
 					}
 				}
@@ -148,15 +151,11 @@ func (u *UI) Clear(r viewport.Rect) bool {
 	u.mu.Lock()
 	c := &u.clearing
 	looks, left, moves := slices.Clone(c.looks), slices.Clone(c.left), c.moves
-	limit, part := clearLimit, c.part || time.Since(c.at) > partLimit
-	if c.blind {
-		limit = blindLimit
-	}
-	if u.flashing && len(looks) > 0 {
+	part := c.part || time.Since(c.at) > partLimit
+	blind := c.blind && time.Since(c.at) >= blindLimit
+	flashed := u.flashing || time.Since(u.flashedAt) < clearLimit
+	if u.flashing {
 		looks = slices.DeleteFunc(looks, func(l look) bool { return l.outline })
-		if len(looks) == 0 {
-			limit = blindLimit
-		}
 	}
 	var in []leftPlace
 	for _, l := range c.left {
@@ -164,7 +163,7 @@ func (u *UI) Clear(r viewport.Rect) bool {
 			in = append(in, l)
 		}
 	}
-	ranOut := len(in) > 0 && time.Since(c.at) >= limit
+	ranOut := len(in) > 0 && time.Since(c.at) >= clearLimit
 	if ranOut {
 		c.left, c.blind = nil, len(looks) > 0
 	}
@@ -173,26 +172,29 @@ func (u *UI) Clear(r viewport.Rect) bool {
 		return true
 	}
 
-	all := true
+	n := u.showing(looks)
+	all := n == len(looks)
+	came := n > 0 && (all || part && 2*n >= len(looks))
+	if !came && len(looks) > 0 && !blind {
+		return false
+	}
 	var rest []leftPlace // still to be looked at
-	if len(looks) == 0 {
-		// Nothing has come on screen, so look for what has gone instead. If
-		// the page has the same colour there, this waits for the limit.
+	if !came {
+		// Nothing has come on screen, or it can't be seen, so look for what has
+		// gone instead. If the page has the same colour there, this waits for
+		// the limit.
+		var old []look
 		for _, l := range in {
-			x, y := max(l.x, r.X), max(l.y, r.Y)
-			looks = append(looks, look{x: x, y: y, dark: l.dark}, look{x: min(l.x+l.w, r.X+r.W) - 1, y: min(l.y+l.h, r.Y+r.H) - 1, dark: l.dark})
+			at := look{x: max(l.x, r.X), y: max(l.y, r.Y), dark: l.dark, flash: l.outline && flashed}
+			end := at
+			end.x, end.y = min(l.x+l.w, r.X+r.W)-1, min(l.y+l.h, r.Y+r.H)-1
+			old = append(old, at, end)
 		}
-		if u.showing(looks) > 0 {
+		if u.showing(old) > 0 {
 			return false
 		}
 		// That says nothing of the places r doesn't cover yet.
 		rest = slices.DeleteFunc(slices.Clone(left), func(l leftPlace) bool { return l.overlaps(r) })
-	} else {
-		n := u.showing(looks)
-		all = n == len(looks)
-		if !all && (!part || n == 0 || 2*n < len(looks)) {
-			return false
-		}
 	}
 
 	u.mu.Lock()
@@ -208,7 +210,7 @@ func (u *UI) Clear(r viewport.Rect) bool {
 	if time.Since(c.seen) < max(5*time.Millisecond, c.seen.Sub(c.at)/4) {
 		return false
 	}
-	c.left, c.blind, c.part = rest, false, !all
+	c.left, c.blind, c.part = rest, !came && len(looks) > 0, came && !all
 	return true
 }
 
@@ -226,7 +228,7 @@ func (u *UI) showing(looks []look) int {
 		}
 		b, g, r := int(img.Data[0]), int(img.Data[1]), int(img.Data[2])
 		// Roughly, because a compositor can tint them.
-		if l.dark && max(r, g, b) < 0x40 || !l.dark && r > 0x90 && max(g, b) < r/2 {
+		if l.dark && max(r, g, b) < 0x40 || !l.dark && r > 0x90 && max(g, b) < r/2 || l.flash && r > 0xd0 {
 			n++
 		}
 	}
