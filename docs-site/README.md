@@ -25,7 +25,7 @@ Everything in the pictures is made up, and must stay that way: this site is publ
 
 `.github/workflows/pages.yml` publishes the site when a release is tagged, so it matches the version people download.
 
-**To fix the docs without a release**, commit the fix and run `make docs-fix` on that commit. It tags it `docs-vX.Y.Z-N`, for the last release, and pushes the tag, which publishes. If the app has changed since that release it refuses, because the docs would be ahead of the download. Then put the fix on a branch from `vX.Y.Z` as well, and run it there.
+**To fix the docs without a release**, commit the fix and run `make docs-fix` on that commit. It tags it `docs-vX.Y.Z-N`, for the last release, and pushes the tag, which publishes. If the app has changed since that release it refuses, because the docs would be ahead of the download. Then put the fix on a branch as well, from the release's newest `docs-` tag, or from `vX.Y.Z` if it has none, and run it there. It also refuses a commit without the last docs fix in it, which would undo that one.
 
 Only these tags can publish, not a branch. The repository has to allow them, once: Settings ▸ Pages ▸ Source is "GitHub Actions", and Settings ▸ Environments ▸ `github-pages` lists the tags `v*` and `docs-v*`.
 

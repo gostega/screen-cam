@@ -133,7 +133,7 @@ func onlyDocs(r release) error {
 		return err
 	}
 	if changed != "" {
-		return fmt.Errorf("%s changes the app as well as the docs of %s:\n%s\nPut the docs fix on a branch from %s, and tag that", r.tag, r.Version, changed, r.Version)
+		return fmt.Errorf("%s changes the app as well as the docs of %s:\n%s\nPut the docs fix on a branch from the docs- tag before it, or from %s if there is none, and tag that", r.tag, r.Version, changed, r.Version)
 	}
 	return nil
 }
