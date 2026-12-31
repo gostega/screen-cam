@@ -100,6 +100,8 @@ them under Muffin.
   It reads single pixels that an overlay covers now and none did before. Once
   they show, the old places have gone too. A fixed wait is too long for a quick
   desktop and too short for a busy one: Muffin has needed 460 ms.
+- **What it looks for is red**, because a page can be as dark as the bars before
+  they get there. So each dark bar has one red pixel in every corner.
 - **It has limits.** A menu can lie over the overlays, so after 200 ms half of
   the pixels will do, and after 1.5 s it goes ahead anyway.
 - **A short wait follows the first sighting**, a quarter of the time it took.

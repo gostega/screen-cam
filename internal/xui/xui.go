@@ -632,7 +632,7 @@ func (u *UI) paintHint() {
 	img := draw.HintBar(u.hintDrawn)
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.hint), u.tagGC,
-		uint16(w), uint16(h), 0, 0, 0, u.depth, draw.BGRA(img))
+		uint16(w), uint16(h), 0, 0, 0, u.depth, barPixels(img))
 }
 
 func (u *UI) paintTag() {

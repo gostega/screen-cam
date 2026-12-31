@@ -124,7 +124,7 @@ func (u *UI) layoutPanel(r viewport.Rect, on, raise bool) {
 	if !slices.Equal(rows, p.drawn) {
 		p.drawn = slices.Clone(rows)
 		img := draw.Panel(rows)
-		p.pix, p.w, p.h = draw.BGRA(img), w, h
+		p.pix, p.w, p.h = barPixels(img), w, h
 		u.paintPanel()
 	}
 }

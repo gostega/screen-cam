@@ -26,11 +26,16 @@ type overlayWatcher struct {
 	frames, dirty, fresh atomic.Int64
 	last                 int
 	longest, held        int          // most pictures in a row that were not new
+	night                atomic.Bool  // the page is dark, so light is what's odd
+	resting              atomic.Bool  // between rounds: the page may be changing
 	inset                atomic.Int64 // how much of the picture's edge can be dark
 }
 
 func (w *overlayWatcher) Write(b []byte) error {
-	in := int(w.inset.Load())
+	if w.resting.Load() {
+		return nil
+	}
+	in, night := int(w.inset.Load()), w.night.Load()
 	x0, x1 := 160, 1120 // a 4:3 frame in a 16:9 picture has bars outside this
 	odd, sum := 0, 0
 	for y := 0; y < OutH; y += 2 {
@@ -44,7 +49,11 @@ func (w *overlayWatcher) Write(b []byte) error {
 			// At the very edge the picture's own black bars can show, but
 			// they aren't red, as the outline is.
 			edge := x < x0+in || x >= x1-in || y < in || y >= OutH-in
-			if luma < 140 && !edge || b[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 150 {
+			strange := luma < 140 && !edge
+			if night {
+				strange = luma > 120
+			}
+			if strange || b[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 150 {
 				odd++
 			}
 		}
@@ -171,6 +180,19 @@ func TestOverlaysStayOutOfTheCamera(t *testing.T) {
 	round("following", step)
 	a.setOutline(false)
 	round("following, no outline", step)
+	// A dark page is the colour of the bars already.
+	paint := func(col uint32, night bool) {
+		w.resting.Store(true)
+		xproto.ChangeWindowAttributes(c, page, xproto.CwBackPixel, []uint32{col})
+		xproto.ClearArea(c, false, page, 0, 0, 0, 0)
+		c.Sync()
+		time.Sleep(time.Second)
+		w.night.Store(night)
+		w.resting.Store(false)
+	}
+	paint(0x202020, true)
+	round("following, no outline, dark page", step)
+	paint(0xe0e0e0, false)
 	a.setOutline(true)
 
 	a.mu.Lock()
