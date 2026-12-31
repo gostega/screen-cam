@@ -295,3 +295,22 @@ off, which is exactly when someone edits the file.
   and hosting for a one-binary app with no dependencies; a checksummed release
   download gets the same result. The installer stays user-level except the
   optional camera-module step, which uses sudo and asks first.
+
+## The editor in the docs (issue #31)
+
+The docs site runs the real editor, compiled to WebAssembly, rather than a copy
+of it in JavaScript. A copy would fall behind at the first new tool. The editor
+draws its own picture and toolbar and has no X11 in it, so the page only has to
+show them.
+
+- **The pretend app round it follows the app's rules for the feed**
+  (`internal/demo`), because what a call sees is the part worth trying. Its test
+  holds it to those rules, and its messages to the app's words.
+- **The toolbar is cut into real buttons.** They wrap on a phone, and a screen
+  reader can name them.
+- **It takes few keys:** only while the demo has the focus, and only the
+  editor's own, so scrolling, Tab and the browser's shortcuts still work.
+- **On touch a button acts when the finger lifts.** Just after a drag, Chrome can
+  take a tap as one to stop the page scrolling, and then sends no click.
+- **It loads nothing from anywhere else,** and everything in its picture is made
+  up.

@@ -50,6 +50,10 @@ against codes shown on screen. Pure Go, X11 only.
 - `internal/capture` — X11 connection, pointer, `GetImage`.
 - `internal/frame` — BGRA → letterboxed I420 at the fixed output size.
 - `internal/v4l2` — opens the loopback device, sets the format once, writes frames.
+- `docs-site/` — the public docs, a Go module of its own, with its own README.
+  Its page on annotating runs the real editor in the browser: `cmd/webdemo`
+  (WebAssembly) round `internal/demo`, a pretend app and call. Keep `internal/edit`
+  and `internal/markup` building for `GOOS=js`.
 - `internal/viewport` — rectangle maths: centre on a point, resize, keep on screen.
 
 ## Working rules

@@ -108,6 +108,31 @@ func (e *Editor) ButtonAt(p image.Point) Command {
 	return None
 }
 
+// Button is one on the bar, for something that draws the bar in pieces.
+type Button struct {
+	Cmd   Command
+	At    image.Rectangle // on the picture Bar returns
+	Name  string
+	Group int
+	On    bool // the tool or colour chosen, or what the call is getting
+}
+
+// Buttons is what is on the bar, left to right.
+func (e *Editor) Buttons() (all []Button) {
+	bs, lines, _ := layout(e.bar)
+	for _, b := range bs {
+		g := 0
+		for _, x := range lines {
+			if x < b.at.Min.X {
+				g++
+			}
+		}
+		on := b.cmd == e.Tool || b.cmd == Colour0+Command(e.Colour) || b.cmd == ToggleFeed && e.live || b.cmd == ToggleMarkup && e.markup
+		all = append(all, Button{b.cmd, b.at, e.label(b.cmd), g, on})
+	}
+	return all
+}
+
 func (e *Editor) label(c Command) string {
 	switch c {
 	case ToggleFeed:

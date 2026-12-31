@@ -15,3 +15,16 @@ jobs:
           go-version-file: go.mod
       # No X display in CI: the capture test skips itself.
       - run: make test
+  # The docs site builds, with the editor to try in it.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version on every page comes from the tags
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: docs-site/go.mod
+          cache-dependency-path: docs-site/go.sum
+      - run: go vet ./... && go test ./...
+        working-directory: docs-site

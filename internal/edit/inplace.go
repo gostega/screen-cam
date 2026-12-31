@@ -261,7 +261,7 @@ func (p *InPlace) follow() {
 	p.mu.Lock()
 	live, markup := p.live, p.markup
 	p.mu.Unlock()
-	p.ed.camera(live, markup)
+	p.ed.SetCamera(live, markup)
 }
 
 func keepIn(r, screen image.Rectangle) image.Rectangle {
