@@ -81,13 +81,13 @@ func TestClear(t *testing.T) {
 	// A picture mustn't be taken while the outline still shows where it was,
 	// as with a slow compositor. stale puts one there, and says whether Clear
 	// waits for it to go.
-	stale := func(col uint32, from, to int) bool { // from and to in eighths of its height
+	stale := func(col uint32, from, to int) bool { // from and to in pixels down it
 		t.Helper()
 		old := r
 		r.X += 20
 		u.Move(r)
 		colour = col
-		w := window(old.X+old.W, old.Y+old.H*from/8, 3, old.H*(to-from)/8)
+		w := window(old.X+old.W, old.Y+from, 3, to-from)
 		xproto.ConfigureWindow(u.c, cover, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
 		xproto.ConfigureWindow(u.c, w, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
 		xproto.MapWindow(u.c, w)
@@ -107,10 +107,10 @@ func TestClear(t *testing.T) {
 		}
 		return waited
 	}
-	if !stale(0xff4a3a, 0, 8) {
+	if !stale(0xff4a3a, 0, r.H) {
 		t.Error("with everything covered, it doesn't wait for an outline that still shows")
 	}
-	if !stale(0xff4a3a, 5, 6) {
+	if !stale(0xff4a3a, 190, 200) {
 		t.Error("with everything covered, it doesn't wait for a part of an outline that still shows")
 	}
 	xproto.UnmapWindow(u.c, cover)
@@ -125,7 +125,7 @@ func TestClear(t *testing.T) {
 	if d := move(20); d > 100*time.Millisecond {
 		t.Errorf("flashing, it took %v", d)
 	}
-	if !stale(0xffffff, 0, 8) {
+	if !stale(0xffffff, 0, r.H) {
 		t.Error("it doesn't wait for an outline that still shows white")
 	}
 	flashing(false)

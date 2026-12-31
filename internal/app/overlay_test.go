@@ -26,14 +26,14 @@ type overlayWatcher struct {
 	frames, dirty, fresh atomic.Int64
 	last                 int
 	longest, held        int          // most pictures in a row that were not new
-	inset                atomic.Int64 // how much of the picture's edge not to look at
+	inset                atomic.Int64 // how much of the picture's edge can be dark
 }
 
 func (w *overlayWatcher) Write(b []byte) error {
 	in := int(w.inset.Load())
-	x0, x1 := 160+in, 1120-in // a 4:3 frame in a 16:9 picture has bars outside this
+	x0, x1 := 160, 1120 // a 4:3 frame in a 16:9 picture has bars outside this
 	odd, sum := 0, 0
-	for y := in; y < OutH-in; y += 2 {
+	for y := 0; y < OutH; y += 2 {
 		for x := x0; x < x1; x += 2 {
 			luma := b[y*OutW+x]
 			blue := b[OutW*OutH+(y/2)*(OutW/2)+x/2]
@@ -41,7 +41,10 @@ func (w *overlayWatcher) Write(b []byte) error {
 				sum += y*OutW + x
 				continue
 			}
-			if luma < 140 || b[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 150 {
+			// At the very edge the picture's own black bars can show, but
+			// they aren't red, as the outline is.
+			edge := x < x0+in || x >= x1-in || y < in || y >= OutH-in
+			if luma < 140 && !edge || b[OutW*OutH*5/4+(y/2)*(OutW/2)+x/2] > 150 {
 				odd++
 			}
 		}
@@ -152,6 +155,10 @@ func TestOverlaysStayOutOfTheCamera(t *testing.T) {
 		t.Logf("%s: %d pictures, %d new, %d with something of ours in them", name, f, fresh, dirty)
 		if dirty > 0 {
 			t.Errorf("%s: something of ours is in %d camera pictures", name, dirty)
+		}
+		if f == 0 {
+			t.Errorf("%s: the camera got no pictures", name)
+			return
 		}
 		// A slow desktop makes few new pictures however still the frame is.
 		if still == 0 {

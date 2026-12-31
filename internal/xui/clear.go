@@ -51,7 +51,6 @@ type look struct {
 	x, y    int
 	dark    bool
 	outline bool // which is another colour while it flashes
-	flash   bool // that colour counts as well
 }
 
 func (p placement) overlaps(r viewport.Rect) bool {
@@ -183,18 +182,10 @@ func (u *UI) Clear(r viewport.Rect) bool {
 		// Nothing has come on screen, or it can't be seen, so look for what has
 		// gone instead. If the page has the same colour there, this waits for
 		// the limit.
-		var old []look
 		for _, l := range in {
-			// All along it, because a menu can cover part.
-			x, y := max(l.x, r.X), max(l.y, r.Y)
-			w, h := min(l.x+l.w, r.X+r.W)-1-x, min(l.y+l.h, r.Y+r.H)-1-y
-			const n = 16
-			for i := range n + 1 {
-				old = append(old, look{x: x + w*i/n, y: y + h*i/n, dark: l.dark, flash: l.outline && flashed})
+			if u.lingers(l, r, l.outline && flashed) {
+				return false
 			}
-		}
-		if u.showing(old) > 0 {
-			return false
 		}
 		// That says nothing of the places r doesn't cover yet.
 		rest = slices.DeleteFunc(slices.Clone(left), func(l leftPlace) bool { return l.overlaps(r) })
@@ -229,11 +220,48 @@ func (u *UI) showing(looks []look) int {
 		if err != nil || len(img.Data) < 3 {
 			continue
 		}
-		b, g, r := int(img.Data[0]), int(img.Data[1]), int(img.Data[2])
-		// Roughly, because a compositor can tint them.
-		if l.dark && max(r, g, b) < 0x40 || !l.dark && r > 0x90 && max(g, b) < r/2 || l.flash && r > 0xd0 {
+		if ours(img.Data, l.dark, false) {
 			n++
 		}
 	}
 	return n
+}
+
+// ours is whether a pixel, blue first, has an overlay's colour: one of the dark
+// bars, or red, or the white that the outline flashes.
+func ours(px []byte, dark, flash bool) bool {
+	b, g, r := int(px[0]), int(px[1]), int(px[2])
+	// Roughly, because a compositor can tint them.
+	return dark && max(r, g, b) < 0x40 || !dark && r > 0x90 && max(g, b) < r/2 || flash && r > 0xd0
+}
+
+// lingers is whether any of an overlay still shows where it was, inside r. It
+// looks at every pixel, because a menu can cover all but a little of it, for a
+// few in a row along its length: the page's own lettering is thinner than that.
+func (u *UI) lingers(l leftPlace, r viewport.Rect, flash bool) bool {
+	x, y := max(l.x, r.X, 0), max(l.y, r.Y, 0)
+	w, h := min(l.x+l.w, r.X+r.W, u.screenW)-x, min(l.y+l.h, r.Y+r.H, u.screenH)-y
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	img, err := xproto.GetImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.root), int16(x), int16(y), uint16(w), uint16(h), 0xffffffff).Reply()
+	if err != nil || len(img.Data) < 4*w*h {
+		return false
+	}
+	long, across, step, line := w, h, 4, 4*w
+	if h > w {
+		long, across, step, line = h, w, 4*w, 4
+	}
+	need := min(8, long)
+	for i := range across {
+		run := 0
+		for j := range long {
+			if at := i*line + j*step; !ours(img.Data[at:at+3], l.dark, flash) {
+				run = 0
+			} else if run++; run == need {
+				return true
+			}
+		}
+	}
+	return false
 }
