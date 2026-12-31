@@ -125,5 +125,5 @@ func (u *UI) paintPresets() {
 	}
 	img := draw.Tag(u.presets.drawn)
 	xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.presets.win), u.tagGC,
-		uint16(img.Bounds().Dx()), uint16(img.Bounds().Dy()), 0, 0, 0, xproto.Setup(u.c).DefaultScreen(u.c).RootDepth, draw.BGRA(img))
+		uint16(img.Bounds().Dx()), uint16(img.Bounds().Dy()), 0, 0, 0, u.depth, draw.BGRA(img))
 }

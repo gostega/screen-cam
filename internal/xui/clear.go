@@ -1,0 +1,234 @@
+package xui
+
+import (
+	"slices"
+	"time"
+
+	"github.com/jezek/xgb/xproto"
+
+	"github.com/gostega/screen-cam/internal/viewport"
+)
+
+const (
+	// clearLimit is the longest to wait for a compositor to redraw. Muffin
+	// drawing in software has been seen to need 460 ms.
+	clearLimit = 1500 * time.Millisecond
+	// blindLimit is the same once looking has proved useless, because
+	// something lies over every overlay: a few frames at 60 Hz.
+	blindLimit = 50 * time.Millisecond
+	// partLimit is how long to wait for all of them to show. After that half
+	// will do: a menu may be lying over the others. One isn't enough, because
+	// one pixel can match by chance.
+	partLimit = 200 * time.Millisecond
+)
+
+// clearing is what has to leave the screen before the frame can be captured.
+//
+// A compositor goes on showing an overlay where it was until it next draws,
+// and a frame that has moved can cover that place by then. How long that takes
+// is anyone's guess, so this looks at the screen: once an overlay shows in its
+// new place, every place left before that has gone too.
+type clearing struct {
+	left  []leftPlace // places a compositor may still show an overlay in
+	looks []look      // pixels that show the latest places are on screen
+	moves int         // counts changes, to tell whether one came in between
+	at    time.Time   // of the last
+	seen  time.Time   // when the screen first showed it, or zero
+	blind bool        // the last wait ran out without seeing anything
+	part  bool        // some of them were covered last time
+}
+
+// leftPlace is where an overlay was.
+type leftPlace struct {
+	placement
+	dark bool // which of the two kinds it is: a dark bar, or red
+}
+
+// look is a pixel that an overlay covers now and none did before.
+type look struct {
+	x, y    int
+	dark    bool
+	outline bool // which is another colour while it flashes
+}
+
+func (p placement) overlaps(r viewport.Rect) bool {
+	return p.on && p.x < r.X+r.W && r.X < p.x+p.w && p.y < r.Y+r.H && r.Y < p.y+p.h
+}
+
+func (p placement) has(x, y int) bool {
+	return p.on && x >= p.x && x < p.x+p.w && y >= p.y && y < p.y+p.h
+}
+
+// isDark is whether w is one of the dark bars, not something red.
+func (u *UI) isDark(w xproto.Window) bool {
+	return w == u.hint || w == u.panel.win || w == u.lamp.win
+}
+
+// wentFrom notes that w is no longer at old. Called with u.mu held.
+func (u *UI) wentFrom(w xproto.Window, old placement) {
+	u.clearing.left = append(u.clearing.left, leftPlace{old, u.isDark(w)})
+}
+
+// forget drops what must have gone by now, before the next move adds to it.
+// Called with u.mu held.
+func (u *UI) forget() {
+	if time.Since(u.clearing.at) >= clearLimit {
+		u.clearing.left = nil
+	}
+}
+
+// lookFor chooses the pixels to watch after the windows in moved were placed.
+// Called with u.mu held.
+func (u *UI) lookFor(moved []xproto.Window) {
+	c := &u.clearing
+	if len(moved) == 0 {
+		return
+	}
+	c.moves++
+	c.at, c.seen = time.Now(), time.Time{}
+	c.looks = c.looks[:0]
+	free := func(w xproto.Window, x, y int) bool {
+		if x < 0 || y < 0 || x >= u.screenW || y >= u.screenH {
+			return false
+		}
+		for _, l := range c.left {
+			if l.has(x, y) {
+				return false
+			}
+		}
+		for other, p := range u.placed { // it may lie on top
+			if other != w && p.has(x, y) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, w := range moved {
+		p := u.placed[w]
+		if !p.on {
+			continue
+		}
+		// Along the sides, clear of any lettering, and of the picture in the
+		// middle of a handle. Moved a little, only the far edge is new.
+		for _, f := range []int{1, 7, 3, 5} {
+			xs, ys := []int{p.x + p.w*f/8}, []int{p.y, p.y + p.h - 1}
+			if p.h > p.w {
+				xs, ys = []int{p.x, p.x + p.w - 1}, []int{p.y + p.h*f/8}
+			} else if p.w < 4*p.h { // about as wide as tall: any side
+				xs = append(xs, p.x, p.x+p.w-1)
+			}
+			found := false
+			for _, x := range xs {
+				for _, y := range ys {
+					if !found && free(w, x, y) {
+						c.looks = append(c.looks, look{x, y, u.isDark(w), slices.Contains(u.edges[:], w)})
+						found = true
+					}
+				}
+			}
+			if found {
+				break
+			}
+		}
+	}
+}
+
+// Moves counts the times an overlay has moved. A picture taken after Clear is
+// good if none did meanwhile.
+func (u *UI) Moves() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.clearing.moves
+}
+
+// Clear reports whether none of the overlays can be in a picture of r taken
+// now. It doesn't wait: ask again until it is true, which is within clearLimit
+// of the last move.
+func (u *UI) Clear(r viewport.Rect) bool {
+	u.mu.Lock()
+	c := &u.clearing
+	looks, left, moves := slices.Clone(c.looks), slices.Clone(c.left), c.moves
+	limit, part := clearLimit, c.part || time.Since(c.at) > partLimit
+	if c.blind {
+		limit = blindLimit
+	}
+	if u.flashing && len(looks) > 0 {
+		looks = slices.DeleteFunc(looks, func(l look) bool { return l.outline })
+		if len(looks) == 0 {
+			limit = blindLimit
+		}
+	}
+	var in []leftPlace
+	for _, l := range c.left {
+		if l.overlaps(r) {
+			in = append(in, l)
+		}
+	}
+	ranOut := len(in) > 0 && time.Since(c.at) >= limit
+	if ranOut {
+		c.left, c.blind = nil, len(looks) > 0
+	}
+	u.mu.Unlock()
+	if len(in) == 0 || ranOut {
+		return true
+	}
+
+	all := true
+	var rest []leftPlace // still to be looked at
+	if len(looks) == 0 {
+		// Nothing has come on screen, so look for what has gone instead. If
+		// the page has the same colour there, this waits for the limit.
+		for _, l := range in {
+			x, y := max(l.x, r.X), max(l.y, r.Y)
+			looks = append(looks, look{x: x, y: y, dark: l.dark}, look{x: min(l.x+l.w, r.X+r.W) - 1, y: min(l.y+l.h, r.Y+r.H) - 1, dark: l.dark})
+		}
+		if u.showing(looks) > 0 {
+			return false
+		}
+		// That says nothing of the places r doesn't cover yet.
+		rest = slices.DeleteFunc(slices.Clone(left), func(l leftPlace) bool { return l.overlaps(r) })
+	} else {
+		n := u.showing(looks)
+		all = n == len(looks)
+		if !all && (!part || n == 0 || 2*n < len(looks)) {
+			return false
+		}
+	}
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if c.moves != moves {
+		return false
+	}
+	// A compositor can copy its picture to the screen in pieces, and this may
+	// have seen the first. The slower it is, the longer that takes.
+	if c.seen.IsZero() {
+		c.seen = time.Now()
+	}
+	if time.Since(c.seen) < max(5*time.Millisecond, c.seen.Sub(c.at)/4) {
+		return false
+	}
+	c.left, c.blind, c.part = rest, false, !all
+	return true
+}
+
+// showing is how many of looks have an overlay's colour on the screen.
+func (u *UI) showing(looks []look) int {
+	asked := make([]xproto.GetImageCookie, len(looks))
+	for i, l := range looks {
+		asked[i] = xproto.GetImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.root), int16(l.x), int16(l.y), 1, 1, 0xffffffff)
+	}
+	n := 0
+	for i, l := range looks {
+		img, err := asked[i].Reply()
+		if err != nil || len(img.Data) < 3 {
+			continue
+		}
+		b, g, r := int(img.Data[0]), int(img.Data[1]), int(img.Data[2])
+		// Roughly, because a compositor can tint them.
+		if l.dark && max(r, g, b) < 0x40 || !l.dark && r > 0x90 && max(g, b) < r/2 {
+			n++
+		}
+	}
+	return n
+}

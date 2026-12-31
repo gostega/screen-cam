@@ -55,8 +55,9 @@ against codes shown on screen. Pure Go, X11 only.
 ## Working rules
 
 - An overlay outside the frame can still reach the camera while the frame
-  moves, because a compositor draws it late. See docs/design.md §Shortcuts
-  beside the frame before adding one.
+  moves, because a compositor draws it late. Place every overlay with
+  `UI.place`, and capture the screen only through `grabClear` or `grabFor`. See
+  docs/design.md §Keeping the overlays out of the picture.
 - `make test` before every commit, and `scripts/e2e.sh` (Docker, Xvfb, the
   real /dev/video10 — stop any running screen-cam first) before a release.
   `go run -tags shots ./cmd/shots ./screen-cam DIR` retakes the report

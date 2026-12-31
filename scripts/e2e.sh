@@ -8,10 +8,9 @@
 #   v4l2loopback-ctl add -n "Screen Cam test" -x 1 /dev/video42
 #   DEVICE=/dev/video42 scripts/e2e.sh; v4l2loopback-ctl delete /dev/video42
 #
-# Beside that run, two more containers check that the panel never reaches the
-# camera while the frame moves, that annotating works and stays out of the
-# camera, and that the editor window works. They need no device, but they do need a
-# compositor: picom, and Muffin, which is Cinnamon's.
+# Beside that run, more containers check that nothing the app draws reaches the
+# camera, that annotating works, and that the editor window works. They need no
+# device, but they do need a compositor: picom, and Muffin, which is Cinnamon's.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DEV=${DEVICE:-/dev/video10}
@@ -28,7 +27,7 @@ fi
 # The packages go in an image, so only the first run waits for them.
 printf 'FROM debian:13\nRUN apt-get update -qq && apt-get install -y -qq xvfb zenity xclip \\\n  picom muffin cinnamon-settings-daemon dbus libgl1-mesa-dri\n' >"$OUT/Dockerfile"
 sg docker -c "docker build -q -t screen-cam-e2e - <$OUT/Dockerfile" >/dev/null
-compositor() { # name, command
+compositor() { # name, command, tests
   sg docker -c "docker run --rm -v $OUT:/work screen-cam-e2e bash -c '
     Xvfb :99 -noreset +extension GLX -screen 0 2560x1440x24 >/dev/null 2>&1 &
     sleep 2
@@ -37,11 +36,17 @@ compositor() { # name, command
     sleep 5
     # Without a compositor the check passes whatever the app does.
     kill -0 \$C || { cat /tmp/log; exit 1; }
-    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run \"TestPanelNeverReachesTheCamera|TestAnnotate|TestEditor|TestDialogs|TestSaving|TestWindowAsks|TestMarkup\" && kill -0 \$C
+    SCREEN_CAM_TEST_DISPLAY=:99 PANEL_TEST_COMPOSITOR=1 /work/app.test -test.v -test.run \"$3\" && kill -0 \$C
   '" >"$OUT/$1.log" 2>&1
 }
-compositor picom "picom --backend xrender --config /dev/null" & PICOM=$!
-compositor muffin "dbus-run-session muffin --x11 --sm-disable" & MUFFIN=$!
+OVERLAYS="TestPanelNever|TestOverlaysStay|TestDrawnArea|TestNothingShades"
+EDITOR="TestAnnotate|TestEditor|TestDialogs|TestSaving|TestWindowAsks|TestMarkup"
+picom="picom --backend xrender --config /dev/null"
+muffin="dbus-run-session muffin --x11 --sm-disable"
+compositor picom-overlays "$picom" "$OVERLAYS" & P1=$!
+compositor picom-editor "$picom" "$EDITOR" & P2=$!
+compositor muffin-overlays "$muffin" "$OVERLAYS" & P3=$!
+compositor muffin-editor "$muffin" "$EDITOR" & P4=$!
 STATUS=0
 sg docker -c "docker run --rm --device $DEV -v $OUT:/work screen-cam-e2e bash -c '
   Xvfb :99 -noreset -screen 0 2560x1440x24 >/dev/null 2>&1 &
@@ -51,11 +56,11 @@ sg docker -c "docker run --rm --device $DEV -v $OUT:/work screen-cam-e2e bash -c
   DISPLAY=:99 SCREEN_CAM_TEST_DISPLAY=:99 /work/app.test 2>/dev/null || { echo FAIL frame and presets after selecting; exit 1; }
   DISPLAY=:99 DEVICE=$DEV /work/e2e /work/screen-cam
 '" || STATUS=1
-for c in picom:$PICOM muffin:$MUFFIN; do
+for c in picom-overlays:$P1 picom-editor:$P2 muffin-overlays:$P3 muffin-editor:$P4; do
   if wait "${c#*:}"; then
-    echo "PASS  the camera never sees the panel or the editor, and the editor window works (${c%:*})"
+    echo "PASS  nothing of ours reaches the camera, and the editor works (${c%:*})"
   else
-    echo "FAIL  the camera never sees the panel or the editor, and the editor window works (${c%:*})"; tail -20 "$OUT/${c%:*}.log"; STATUS=1
+    echo "FAIL  nothing of ours reaches the camera, and the editor works (${c%:*})"; tail -20 "$OUT/${c%:*}.log"; STATUS=1
   fi
 done
 exit $STATUS

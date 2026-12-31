@@ -143,15 +143,7 @@ func (a *App) grabFrame() (r viewport.Rect, live bool, img *image.RGBA, png []by
 		r = viewport.CenteredOn(px, py, w, h, a.screenW, a.screenH)
 	}
 
-	// A frame still up from a moment ago may have its panel where r is now.
-	if s := a.ui.Shown(); !live && s.W > 0 && s != r {
-		a.ui.Move(r)
-	}
-	for a.ui.PanelSettling() {
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	bgra, err := x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
+	bgra, err := a.grabFor(x, r)
 	if err != nil {
 		return
 	}

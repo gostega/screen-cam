@@ -13,9 +13,6 @@ import (
 const (
 	// panelRest is how long the frame must be still before the panel shows.
 	panelRest = 300 * time.Millisecond
-	// panelSettle is how long after the panel goes a compositor may still
-	// have it on screen: a frame or two at 60 Hz.
-	panelSettle = 50 * time.Millisecond
 	// panelStrip is how many lines of the panel go in one request. The
 	// server takes 256 KB at most, and a full list can be larger.
 	panelStrip = 64
@@ -23,9 +20,8 @@ const (
 
 // panel is the list of every shortcut, beside the frame when asked for.
 //
-// It is off screen while the frame moves. A compositor shows an overlay in
-// its old place for a moment after it moves, and a frame moving towards the
-// panel would by then cover that place, so the camera would see it.
+// It is off screen while the frame moves: there is a lot of it to drag about,
+// and nobody reads it then.
 type panel struct {
 	win        xproto.Window
 	list       []draw.Row // wanted; nil means off
@@ -36,7 +32,6 @@ type panel struct {
 	w, h       int
 	rect       viewport.Rect // the frame when last laid out
 	movedAt    time.Time     // when that last changed
-	goneAt     time.Time     // when the panel last went off screen
 	comingBack *time.Timer
 }
 
@@ -60,14 +55,6 @@ func (u *UI) SetPanel(list []draw.Row) {
 	defer u.mu.Unlock()
 	u.panel.list = list
 	u.layout()
-}
-
-// PanelSettling reports whether the panel went so recently that it may still
-// be on screen, so nothing should be captured yet.
-func (u *UI) PanelSettling() bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return time.Since(u.panel.goneAt) < panelSettle
 }
 
 // Shown is the frame on screen, or an empty Rect.
@@ -127,7 +114,7 @@ func (u *UI) layoutPanel(r viewport.Rect, on, raise bool) {
 	}
 	if !visible {
 		if p.shown {
-			p.shown, p.goneAt = false, time.Now()
+			p.shown = false
 			u.place(p.win, 0, 0, 0, 0, false, false)
 		}
 		return
@@ -178,10 +165,9 @@ func (u *UI) paintPanel() {
 	if !p.shown {
 		return
 	}
-	depth := xproto.Setup(u.c).DefaultScreen(u.c).RootDepth
 	for y := 0; y < p.h; y += panelStrip {
 		n := min(panelStrip, p.h-y)
 		xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(p.win), u.tagGC,
-			uint16(p.w), uint16(n), 0, int16(y), 0, depth, p.pix[y*p.w*4:(y+n)*p.w*4])
+			uint16(p.w), uint16(n), 0, int16(y), 0, u.depth, p.pix[y*p.w*4:(y+n)*p.w*4])
 	}
 }

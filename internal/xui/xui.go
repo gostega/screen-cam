@@ -61,6 +61,9 @@ type Events struct {
 type UI struct {
 	c                *xgb.Conn
 	root             xproto.Window
+	depth            byte // of every overlay
+	visual           xproto.Visualid
+	colours          xproto.Colormap // for that visual, or 0 for the screen's own
 	screenW, screenH int
 	ev               Events
 
@@ -92,6 +95,9 @@ type UI struct {
 	closed    bool
 	bare      bool // only the outline: the frame is being annotated
 	flashGen  int  // bumped by each Flash, so a newer one takes over
+	flashing  bool
+	clearing  clearing
+	changed   []xproto.Window // placed anew by the layout under way
 
 	keys      map[keyKey]string // grabbed key -> action
 	scrollMod uint16
@@ -147,8 +153,10 @@ func New(ev Events) (*UI, error) {
 		return nil, fmt.Errorf("X shape extension: %w", err)
 	}
 	s := xproto.Setup(c).DefaultScreen(c)
-	u := &UI{c: c, root: s.Root, screenW: int(s.WidthInPixels), screenH: int(s.HeightInPixels), ev: ev, keys: map[keyKey]string{},
+	u := &UI{c: c, root: s.Root, depth: s.RootDepth, visual: s.RootVisual, screenW: int(s.WidthInPixels), screenH: int(s.HeightInPixels), ev: ev, keys: map[keyKey]string{},
 		placed: map[xproto.Window]placement{}}
+
+	u.pickVisual(s)
 
 	red := uint32(0xff4a3a)
 	for i := range u.edges {
@@ -183,10 +191,10 @@ func New(ev Events) (*UI, error) {
 	u.tagGC, _ = xproto.NewGcontextId(c)
 	xproto.CreateGC(c, u.tagGC, xproto.Drawable(u.tag), 0, nil)
 	u.whiteGC, _ = xproto.NewGcontextId(c)
-	xproto.CreateGC(c, u.whiteGC, xproto.Drawable(u.tag), xproto.GcForeground, []uint32{0xffffff})
+	xproto.CreateGC(c, u.whiteGC, xproto.Drawable(u.tag), xproto.GcForeground, []uint32{opaque | 0xffffff})
 
-	// Mark every overlay window as a drag-and-drop icon: compositors draw no
-	// shadow or animation for that type, so the outline stays a crisp line.
+	// Mark every overlay window as a drag-and-drop icon: most compositors draw
+	// no shadow or animation for that type (see pickVisual for Muffin), so the outline stays a crisp line.
 	all := append(append(u.edges[:0:0], u.edges[:]...), u.handles[:]...)
 	u.setType(append(all, u.tag, u.hint, u.presets.win, u.panel.win, u.lamp.win), "_NET_WM_WINDOW_TYPE_DND")
 	return u, nil
@@ -200,9 +208,33 @@ func (u *UI) ScreenSize() (int, int) { return u.screenW, u.screenH }
 func (u *UI) window(bg uint32, bw uint16, borderPx uint32) xproto.Window {
 	w, _ := xproto.NewWindowId(u.c)
 	mask := uint32(xproto.CwBackPixel | xproto.CwBorderPixel | xproto.CwOverrideRedirect)
-	xproto.CreateWindow(u.c, xproto.WindowClassCopyFromParent, w, u.root, 0, 0, 1, 1, bw,
-		xproto.WindowClassInputOutput, xproto.Setup(u.c).DefaultScreen(u.c).RootVisual, mask, []uint32{bg, borderPx, 1})
+	vals := []uint32{opaque | bg, opaque | borderPx, 1}
+	if u.colours != 0 {
+		mask, vals = mask|xproto.CwColormap, append(vals, uint32(u.colours))
+	}
+	xproto.CreateWindow(u.c, u.depth, w, u.root, 0, 0, 1, 1, bw, xproto.WindowClassInputOutput, u.visual, mask, vals)
 	return w
+}
+
+// opaque is the alpha of a colour. A screen without alpha ignores it.
+const opaque = 0xff000000
+
+// pickVisual gives the overlays an alpha channel if the screen has one, though
+// they never use it. Muffin puts a shadow round every other kind of window,
+// whatever type it says it is, and half of that falls inside the frame.
+func (u *UI) pickVisual(s *xproto.ScreenInfo) {
+	for _, d := range s.AllowedDepths {
+		for _, v := range d.Visuals {
+			if d.Depth == 32 && v.Class == xproto.VisualClassTrueColor && v.RedMask == 0xff0000 {
+				id, err := xproto.NewColormapId(u.c)
+				if err != nil || xproto.CreateColormapChecked(u.c, xproto.ColormapAllocNone, id, u.root, v.VisualId).Check() != nil {
+					return
+				}
+				u.depth, u.visual, u.colours = d.Depth, v.VisualId, id
+				return
+			}
+		}
+	}
 }
 
 func (u *UI) atom(name string) xproto.Atom {
@@ -297,6 +329,7 @@ func (u *UI) Flash() {
 	u.mu.Lock()
 	u.flashGen++
 	gen := u.flashGen
+	u.flashing = true
 	u.mu.Unlock()
 	const steps = 6
 	go func() {
@@ -308,9 +341,10 @@ func (u *UI) Flash() {
 			}
 			col := mix(0xffffff, 0xff4a3a, i, steps)
 			for _, w := range u.edges {
-				xproto.ChangeWindowAttributes(u.c, w, xproto.CwBackPixel, []uint32{col})
+				xproto.ChangeWindowAttributes(u.c, w, xproto.CwBackPixel, []uint32{opaque | col})
 				xproto.ClearArea(u.c, false, w, 0, 0, 0, 0)
 			}
+			u.flashing = i < steps
 			u.mu.Unlock()
 			if i == 0 {
 				time.Sleep(150 * time.Millisecond) // hold white long enough to see
@@ -362,6 +396,8 @@ func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible, raise bool) {
 		if old.on {
 			xproto.UnmapWindow(u.c, w)
 			u.placed[w] = placement{}
+			u.wentFrom(w, old)
+			u.changed = append(u.changed, w)
 		}
 		return
 	}
@@ -383,10 +419,19 @@ func (u *UI) place(w xproto.Window, x, y, wd, ht int, visible, raise bool) {
 		xproto.MapWindow(u.c, w)
 	}
 	u.placed[w] = now
+	if now != old {
+		if old.on {
+			u.wentFrom(w, old)
+		}
+		u.changed = append(u.changed, w)
+	}
 }
 
 // layout positions every window around u.rect. Called with u.mu held.
 func (u *UI) layout() {
+	u.changed = u.changed[:0]
+	u.forget()
+	defer func() { u.lookFor(u.changed) }()
 	r, on := u.rect, u.rect.W > 0
 	shown, pinned, text := u.shown, u.pinned, u.tagMsg
 	if u.bare {
@@ -400,6 +445,11 @@ func (u *UI) layout() {
 		if on {
 			r = insideScreen(r, u.screenW, u.screenH)
 		}
+	}
+	if p := &u.panel; p.shown && r != p.rect {
+		// It goes when the frame moves, and before the rest do, for Clear.
+		p.shown = false
+		u.place(p.win, 0, 0, 0, 0, false, false)
 	}
 	b := border
 	raise := on && time.Since(u.raisedAt) >= raiseInterval
@@ -579,7 +629,7 @@ func (u *UI) paintHint() {
 	img := draw.HintBar(u.hintDrawn)
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.hint), u.tagGC,
-		uint16(w), uint16(h), 0, 0, 0, xproto.Setup(u.c).DefaultScreen(u.c).RootDepth, draw.BGRA(img))
+		uint16(w), uint16(h), 0, 0, 0, u.depth, draw.BGRA(img))
 }
 
 func (u *UI) paintTag() {
@@ -589,7 +639,7 @@ func (u *UI) paintTag() {
 	img := draw.Tag(u.tagText)
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
 	xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.tag), u.tagGC,
-		uint16(w), uint16(h), 0, 0, 0, xproto.Setup(u.c).DefaultScreen(u.c).RootDepth, draw.BGRA(img))
+		uint16(w), uint16(h), 0, 0, 0, u.depth, draw.BGRA(img))
 }
 
 // ---- shortcuts ----------------------------------------------------------
