@@ -23,7 +23,12 @@ th{font-size:13px;color:var(--ink-3);font-weight:600}
 td:nth-child(2){white-space:nowrap;color:var(--ink)}
 .button{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:6px;background:var(--accent);color:var(--ground);font-weight:600;text-decoration:none}
 .next{margin:56px 0 24px;border-top:1px solid var(--rule);padding-top:18px}
-.site{display:flex;gap:4px 22px;overflow-x:auto;border-bottom:1px solid var(--rule);margin-bottom:28px}
+header{display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--rule);margin-bottom:28px}
+.site{flex:1;min-width:0;display:flex;gap:4px 22px;overflow-x:auto}
+.version{flex:none;font-size:14px;color:var(--ink-3)}
+.version select{font:inherit;font-size:16px;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:6px;min-height:36px;padding:0 8px;max-width:46vw}
+@media (pointer:coarse){.version select{min-height:44px}}
+@media (max-width:600px){header{display:block;padding-bottom:8px}}
 .site a{flex:none;display:inline-flex;align-items:center;min-height:44px;color:var(--ink-2);text-decoration:none}
 .site a:first-child{font-weight:700;color:var(--ink)}
 .site a[aria-current]{color:var(--accent);font-weight:600}

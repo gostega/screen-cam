@@ -1,11 +1,13 @@
 name: pages
 
-# The docs go live with each release, and only then, so they describe the
-# version people download. The github-pages environment allows v* tags alone. To
-# publish a release again by hand, choose its tag, not a branch.
+# The docs go live with each release, so they describe the version people
+# download, and with a docs-vX.Y.Z-N tag, which puts a release's docs right
+# without a new release (`make docs-fix`). Every run builds the docs of every
+# release. The github-pages environment allows these tags and no branch. To run
+# it again by hand, choose a tag.
 on:
   push:
-    tags: ["v*", "!v*-rc*"]
+    tags: ["v*", "!v*-rc*", "docs-v*"]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +21,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-rc')
+    if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-rc')) || startsWith(github.ref, 'refs/tags/docs-v')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -29,12 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the version on every page comes from the tags
+          fetch-depth: 0 # each version is built from its tag
       - uses: actions/setup-go@v5
         with:
           go-version-file: docs-site/go.mod
           cache-dependency-path: docs-site/go.sum
-      - run: go run . -out _site -run "$RUN"
+      - run: go run . -all -tag "$GITHUB_REF_NAME" -out _site -run "$RUN"
         working-directory: docs-site
       - uses: actions/upload-pages-artifact@v4
         with:
@@ -42,18 +44,19 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v4
 
-      # Passes only when the live site serves this commit, from this run.
+      # Passes only when the live site is the one built here. version.json has
+      # the commit and this run's address in it.
       - name: Check the live site
         env:
           URL: ${{ steps.deploy.outputs.page_url }}
         run: |
-          want=$(git rev-parse HEAD)
           for _ in $(seq 20); do
-            got=$(curl -fsSL "${URL}version.json?$RANDOM" || true)
-            if [ "$(jq -r .commit <<<"$got")" = "$want" ] && [ "$(jq -r .run <<<"$got")" = "$RUN" ]; then
-              curl -fsSL -o /dev/null "${URL}annotate.html" && curl -fsSL -o /dev/null "${URL}editor.wasm"
-              echo "$got"; exit 0
+            if curl -fsSL "${URL}version.json?$RANDOM" | cmp -s - docs-site/_site/version.json; then
+              for f in $(cd docs-site/_site && ls versions.json annotate.html editor.wasm v*/version.json v*/index.html); do
+                curl -fsSL "$URL$f?$RANDOM" | cmp - "docs-site/_site/$f"
+              done
+              cat docs-site/_site/version.json docs-site/_site/versions.json; exit 0
             fi
             sleep 6
           done
-          echo "live site is not serving $want from this run: $got"; exit 1
+          echo "the live site is not the one from this run:"; curl -sSL "${URL}version.json"; exit 1

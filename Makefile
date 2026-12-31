@@ -3,12 +3,12 @@
 # No dev-publish / backlog-publish targets: a tray tool has nothing to serve
 # (docs/design.md §No dev port).
 
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION ?= $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 PREFIX  ?= $(HOME)/.local
 DEVICE  ?= /dev/video10
 
-.PHONY: build test docs run pattern release install uninstall changelog
+.PHONY: build test docs docs-fix run pattern release install uninstall changelog
 
 build:
 	go build $(LDFLAGS) -o screen-cam .
@@ -21,6 +21,11 @@ test:
 docs:
 	cd docs-site && go run . -out _site
 	@echo "see it: python3 -m http.server -d docs-site/_site 8000, then http://localhost:8000"
+
+# Publish a docs fix for the last release, without a new release. It pushes a
+# tag, docs-vX.Y.Z-N, on the commit that is checked out.
+docs-fix:
+	scripts/docs-fix.sh
 
 # The engine until the tray exists: a 640x480 viewport following the mouse.
 run: build
@@ -36,7 +41,7 @@ pattern: build
 ARCHES ?= amd64 arm64
 
 release:
-	@git describe --tags --exact-match >/dev/null 2>&1 || { echo "release: HEAD is not tagged"; exit 1; }
+	@git describe --tags --match 'v*' --exact-match >/dev/null 2>&1 || { echo "release: HEAD is not tagged"; exit 1; }
 	@case "$(VERSION)" in *-dirty) echo "release: working tree has uncommitted changes"; exit 1;; esac
 	rm -rf dist && mkdir -p dist
 	for a in $(ARCHES); do \

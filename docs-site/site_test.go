@@ -15,7 +15,7 @@ import (
 // The real site, built the way CI and the deploy build it.
 func TestTheSiteBuilds(t *testing.T) {
 	out := t.TempDir()
-	if err := build(out, "https://example.test/run/1"); err != nil {
+	if err := build(out, "https://example.test/run/1", ""); err != nil {
 		t.Fatal(err)
 	}
 	link := regexp.MustCompile(`(?:href|src)="([^"#:]+)"`)

@@ -355,3 +355,11 @@ show them.
   take a tap as one to stop the page scrolling, and then sends no click.
 - **It loads nothing from anywhere else,** and everything in its picture is made
   up.
+
+The site has the docs of every release, with a menu to choose one.
+
+- **Each is built from its own tag,** by the builder in it, so a change to the
+  site can't break the docs of an old release.
+- **A `docs-vX.Y.Z-N` tag puts a release's docs right** without a release. It
+  isn't `vX.Y.Z-something`, because every `v*` tag is a version of the app. It is
+  refused if the app's code differs from that release's.

@@ -44,17 +44,29 @@ type stamp struct {
 func main() {
 	out := flag.String("out", "_site", "folder to write the site to")
 	run := flag.String("run", "", "address of the CI run building this")
+	version := flag.String("version", "", "the release this is, instead of asking git")
+	all := flag.Bool("all", false, "build every release's docs, from their tags, for the live site")
+	tag := flag.String("tag", "", "with -all, the tag being published")
 	flag.Parse()
-	if err := build(*out, *run); err != nil {
+	err := error(nil)
+	if *all {
+		err = buildAll(*out, *run, *tag)
+	} else {
+		err = build(*out, *run, *version)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "docs-site:", err)
 		os.Exit(1)
 	}
 }
 
-func build(out, run string) error {
-	version, err := git("describe", "--tags", "--match", "v*", "--always")
-	if err != nil {
-		return err
+func build(out, run, version string) error {
+	if version == "" {
+		v, err := git("describe", "--tags", "--match", "v*", "--always")
+		if err != nil {
+			return err
+		}
+		version = v
 	}
 	commit, err := git("rev-parse", "HEAD")
 	if err != nil {
