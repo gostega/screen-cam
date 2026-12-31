@@ -3,6 +3,25 @@
 All notable changes, newest first. One section per release, written from the
 commits by `jat release`. Every release says what upgrading does to your data.
 
+## v0.4.0 — 2027-01-01
+
+### Added
+
+- Annotate the frame with Ctrl+Alt+E: arrows, boxes, circles, text, numbers, pixelate and highlight, drawn in place on the screen.
+- Right-click an image and choose Open With, Screen Cam to annotate it. Your usual image viewer stays the default.
+- Annotate in an ordinary window with zoom: open an image from a file or the clipboard, or move there from the frame. File > Save over original replaces the image you opened, after asking.
+- Two new preferences: ask where to save each picture, and open the editor after every screenshot. An empty screenshot_dir in config.json now asks too, instead of using the default folder.
+- While you annotate, buttons turn the camera feed and your markup on it on and off, and a lamp outside the frame always says what a call can see.
+- Two more tools for annotating: a line that stays level (L), and a solid black box that hides something completely (X).
+- Share the feed in a call as a window, at the frame's full size, with Open window to share in the tray menu.
+
+### Fixed
+
+- The outline, the bars and their shadows no longer show up in the camera picture or a screenshot while the frame moves.
+- Installing again no longer rewrites unchanged menu entries, which could make the desktop pause for a few seconds.
+
+Upgrade: nothing to do
+
 ## v0.3.1 — 2026-12-30
 
 ### Changed
