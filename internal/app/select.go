@@ -55,6 +55,7 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 		a.active = a.matchPreset()
 		a.waiting = !a.live && !shoot && !annotate
 		a.annotating = annotate
+		a.wentOff = false
 		a.helping = false // a new frame, which goes by itself again
 	}
 	hide := !ok && !a.live && !a.waiting && !a.helping

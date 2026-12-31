@@ -44,6 +44,8 @@ type Config struct {
 	Device      string `json:"device"`
 	FPS         int    `json:"fps"`
 	ShowOutline bool   `json:"show_outline"`
+	// ShowLamp is the live lamp above the frame. The editor always has one.
+	ShowLamp bool `json:"show_lamp"`
 	// ShowHints and Hints are the shortcut reminders under the frame
 	// (figure screen-hints): Hints names entries of Shortcuts, in order.
 	ShowHints bool     `json:"show_hints"`
@@ -74,7 +76,7 @@ func (c Config) AsksWhere() bool { return c.AskWhere || c.ScreenshotDir == "" }
 // Default is what a first run writes.
 func Default() Config {
 	return Config{
-		Device: "/dev/video10", FPS: 30, ShowOutline: true,
+		Device: "/dev/video10", FPS: 30, ShowOutline: true, ShowLamp: true,
 		ShowHints: true, Hints: []string{"pin", "screenshot", "list"},
 		ShowPresets:   true,
 		ScreenshotDir: "~/Pictures/ScreenCam", ScreenshotOnSelect: true,

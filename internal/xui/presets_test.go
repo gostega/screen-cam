@@ -27,7 +27,7 @@ func TestPresetSpot(t *testing.T) {
 		{name: "a frame as tall as the screen", r: viewport.Rect{X: 500, Y: 0, W: 640, H: 1440}, gap: border},
 	}
 	for _, tt := range tests {
-		x, y, ok := presetSpot(tt.r, tt.gap, w, h, tt.others, sw, sh)
+		x, y, ok := presetSpot(tt.r, tt.gap, 0, w, h, tt.others, sw, sh)
 		if ok != tt.ok || ok && (x != tt.x || y != tt.y) {
 			t.Errorf("%s: %d,%d %v, want %d,%d %v", tt.name, x, y, ok, tt.x, tt.y, tt.ok)
 		}

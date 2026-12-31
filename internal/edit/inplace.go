@@ -3,9 +3,12 @@ package edit
 import (
 	"image"
 	"image/draw"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/jezek/xgb"
+	"github.com/jezek/xgb/shape"
 	"github.com/jezek/xgb/xproto"
 
 	appdraw "github.com/gostega/screen-cam/internal/draw"
@@ -13,7 +16,7 @@ import (
 
 const (
 	outline = 3  // the frame's outline, which xui draws round the picture
-	statusH = 21 // the status line's height
+	statusH = 21 // the height of the status line, and of the lamp
 	between = 2  // between the status line and the bar
 	overlap = 12 // from the picture's edge to a bar lying over it
 )
@@ -28,7 +31,7 @@ const holdFocus = 700 * time.Millisecond
 const goneLimit = 2 * time.Second
 
 // InPlace shows an editor on the screen exactly where its picture came from,
-// with the toolbar beside it. It has its own X connection and event loop.
+// with the toolbar beside it and a lamp that says what a call sees. It has its own X connection and event loop.
 //
 // It takes the keyboard by asking for the focus, not by grabbing it: a grab
 // this long would keep the screen from locking.
@@ -37,16 +40,34 @@ type InPlace struct {
 	ed                  *Editor
 	frame               image.Rectangle
 	canvas, bar, status xproto.Window
+	lamp                xproto.Window
 	pixmap              xproto.Pixmap // what the canvas shows, for repainting it
 	lastFocus           xproto.Window
 	opened              time.Time
 
 	barAt      image.Rectangle
 	statusAt   image.Rectangle
+	lampAt     image.Rectangle
 	barDrag    *image.Point // where on the bar it is held
+	barMoved   bool         // the user has put it somewhere
 	statusText string
 	drawnBar   barState
+	drawnLamp  lampState
+
+	mu           sync.Mutex // for what other goroutines tell it
+	live, markup bool
+	steady       bool // the lamp mustn't blink
+	dark         bool // the dark half of the lamp's blink
+	disconnected bool
 }
+
+type lampState struct {
+	feed appdraw.Feed
+	lit  bool
+}
+
+// lampBlink is how long the lamp is lit, and then dark, as xui's is.
+const lampBlink = 500 * time.Millisecond
 
 // OpenInPlace puts ed's picture and the toolbar on screen, with the picture's
 // top left corner at at.
@@ -55,7 +76,7 @@ func OpenInPlace(ed *Editor, at image.Point) (*InPlace, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &InPlace{display: d, ed: ed, frame: ed.Doc.Bounds().Add(at)}
+	p := &InPlace{display: d, ed: ed, frame: ed.Doc.Bounds().Add(at), live: ed.live, markup: ed.markup, steady: ed.feed.Steady}
 	if err := p.open(); err != nil {
 		d.c.Close()
 		return nil, err
@@ -65,12 +86,16 @@ func OpenInPlace(ed *Editor, at image.Point) (*InPlace, error) {
 
 func (p *InPlace) open() error {
 	c := p.c
+	if err := shape.Init(c); err != nil {
+		return err
+	}
 	b := p.ed.Doc.Bounds()
 	p.pixmap, _ = xproto.NewPixmapId(c)
 	if err := xproto.CreatePixmapChecked(c, p.depth, p.pixmap, xproto.Drawable(p.root), uint16(b.Dx()), uint16(b.Dy())).Check(); err != nil {
 		return err
 	}
-	p.barAt, p.ed.bar.grip = placeBar(p.frame, p.screen, p.ed.bar.window)
+	p.barAt, p.ed.bar.grip = placeBar(p.frame, p.screen, p.ed.bar)
+	p.placeLamp()
 	p.placeStatus()
 
 	const buttons = xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease
@@ -79,10 +104,13 @@ func (p *InPlace) open() error {
 	p.bar = p.window(p.barAt, xproto.CwBackPixel, 0x222a2e,
 		buttons|xproto.EventMaskPointerMotion|xproto.EventMaskLeaveWindow|xproto.EventMaskExposure)
 	p.status = p.window(p.statusAt, xproto.CwBackPixel, 0xff4a3a, xproto.EventMaskExposure)
-	p.setType(p.canvas, p.bar, p.status)
+	p.lamp = p.window(p.lampAt, xproto.CwBackPixel, 0x222a2e, xproto.EventMaskExposure)
+	// It can lie over the picture, so clicks go through it.
+	shape.Rectangles(c, shape.SoSet, shape.SkInput, xproto.ClipOrderingUnsorted, p.lamp, 0, 0, nil)
+	p.setType(p.windows()...)
 
 	p.redraw() // the picture is ready before the window shows
-	for _, w := range []xproto.Window{p.canvas, p.bar, p.status} {
+	for _, w := range p.windows() {
 		if err := xproto.MapWindowChecked(c, w).Check(); err != nil {
 			return err
 		}
@@ -94,6 +122,11 @@ func (p *InPlace) open() error {
 	p.opened = time.Now()
 	p.focus()
 	return nil
+}
+
+// windows is all of them, the lowest first.
+func (p *InPlace) windows() []xproto.Window {
+	return []xproto.Window{p.canvas, p.bar, p.status, p.lamp}
 }
 
 // window makes one the window manager leaves alone, on top of the rest.
@@ -121,9 +154,10 @@ func (p *InPlace) focus() {
 
 // placeBar is where the toolbar goes for a frame: below it, above it (over the
 // status line), or with no room for either, over the bottom of the picture.
-// over is true for the last. window is whether the bar has that button.
-func placeBar(frame, screen image.Rectangle, window bool) (at image.Rectangle, over bool) {
-	size := barSize(barKind{window: window})
+// over is true for the last. k is the buttons the bar has.
+func placeBar(frame, screen image.Rectangle, k barKind) (at image.Rectangle, over bool) {
+	k.grip = false
+	size := barSize(k)
 	x := max(screen.Min.X, min(frame.Min.X-outline, screen.Max.X-size.X))
 	if y := frame.Max.Y + 2*outline; y+size.Y <= screen.Max.Y {
 		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(size)}, false
@@ -131,25 +165,103 @@ func placeBar(frame, screen image.Rectangle, window bool) (at image.Rectangle, o
 	if y := frame.Min.Y - outline - statusH - between - size.Y; y >= screen.Min.Y {
 		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(size)}, false
 	}
-	size = barSize(barKind{grip: true, window: window})
+	k.grip = true
+	size = barSize(k)
 	at = image.Rectangle{Max: size}.Add(image.Pt((frame.Min.X+frame.Max.X-size.X)/2, frame.Max.Y-overlap-size.Y))
 	return keepIn(at, screen), true
 }
 
+// feed is what the lamp says.
+func (p *InPlace) feed() appdraw.Feed { return appdraw.FeedNow(p.ed.live, p.ed.markup) }
+
+// placeLamp puts the lamp above the picture at its right edge, or below it. With
+// no room for either it lies over the picture, which a call gets separately.
+func (p *InPlace) placeLamp() {
+	w, h := appdraw.LampSize(p.feed().String())
+	free := func(x, y int) bool {
+		p.lampAt = keepIn(image.Rect(x, y, x+w, y+h), p.screen)
+		return p.lampAt.Min.Y == y && !p.lampAt.Overlaps(p.barAt)
+	}
+	f, right := p.frame, p.frame.Max.X+outline-w
+	if free(right, f.Min.Y-outline-h) || !p.ed.bar.grip && (free(right, f.Max.Y+2*outline) || free(right, p.barAt.Max.Y+between)) {
+		return
+	}
+	// A bar that lies over the picture too can be dragged to any one of these.
+	_ = free(f.Max.X-overlap-w, f.Min.Y+overlap) || free(f.Min.X+overlap, f.Min.Y+overlap) || free(f.Max.X-overlap-w, f.Max.Y-overlap-h)
+}
+
 // placeStatus puts the status line above the picture, or by the bar if there
-// is no room there.
+// is no room there. It makes way for the lamp.
 func (p *InPlace) placeStatus() {
 	w, _ := appdraw.TextSize(p.ed.Status(), 1)
-	size := image.Pt(w+8, statusH)
-	at := image.Pt(p.frame.Min.X-outline, p.frame.Min.Y-outline-statusH)
-	if p.ed.bar.grip || at.Y < p.screen.Min.Y { // a bar with a grip can be anywhere
-		below, above := p.barAt.Max.Y+between, p.barAt.Min.Y-between-statusH
-		at = image.Pt(p.barAt.Min.X, below)
-		if p.ed.bar.grip && above >= p.screen.Min.Y || below+statusH > p.screen.Max.Y {
-			at.Y = above
+	bar, grip := p.barAt, p.ed.bar.grip
+	left, right := bar.Min.X, bar.Max.X-w-8
+	below, above := bar.Max.Y+between, bar.Min.Y-between-statusH
+	under := []image.Point{{X: left, Y: below}, {X: left, Y: below + statusH}, {X: right, Y: below}}
+	over := []image.Point{{X: left, Y: above}, {X: left, Y: above - statusH}, {X: right, Y: above}}
+	spots := append(over, under...) // with a grip the bar can be anywhere
+	if !grip {
+		x, y := p.frame.Min.X-outline, p.frame.Min.Y-outline-statusH
+		spots = slices.Concat([]image.Point{{X: x, Y: y}, {X: x, Y: y - statusH}}, under, over)
+	}
+	for _, onPicture := range []bool{grip, true} { // only if there is nowhere else
+		for _, s := range spots {
+			at := keepIn(image.Rect(s.X, s.Y, s.X+w+8, s.Y+statusH), p.screen)
+			if at.Min.Y == s.Y && !at.Overlaps(bar) && !at.Overlaps(p.lampAt) && (onPicture || !at.Overlaps(p.frame)) {
+				p.statusAt = at
+				return
+			}
 		}
 	}
-	p.statusAt = keepIn(image.Rectangle{Min: at, Max: at.Add(size)}, p.screen)
+	p.statusAt = keepIn(image.Rect(left, below, left+w+8, below+statusH), p.screen)
+}
+
+// SetCamera says whether the camera is on, whether it shows the marks, and
+// whether the lamp must stay lit. It can be called from anywhere, at any time.
+func (p *InPlace) SetCamera(live, markup, steady bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.live == live && p.markup == markup && p.steady == steady {
+		return
+	}
+	p.live, p.markup, p.steady = live, markup, steady
+	p.wake()
+}
+
+// wake has Run look at what it has been told. Called with p.mu held.
+func (p *InPlace) wake() {
+	if p.disconnected {
+		return
+	}
+	ev := xproto.ClientMessageEvent{Format: 32, Window: p.canvas, Type: xproto.AtomNotice, Data: xproto.ClientMessageDataUnionData32New(make([]uint32, 5))}
+	xproto.SendEvent(p.c, false, p.canvas, 0, string(ev.Bytes()))
+}
+
+// blink turns the lamp on and off until stop closes.
+func (p *InPlace) blink(stop <-chan struct{}) {
+	t := time.NewTicker(lampBlink)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		p.mu.Lock()
+		if !p.steady && appdraw.FeedNow(p.live, p.markup).Blinks() {
+			p.dark = !p.dark
+			p.wake()
+		}
+		p.mu.Unlock()
+	}
+}
+
+// follow does what SetCamera was told.
+func (p *InPlace) follow() {
+	p.mu.Lock()
+	live, markup := p.live, p.markup
+	p.mu.Unlock()
+	p.ed.camera(live, markup)
 }
 
 func keepIn(r, screen image.Rectangle) image.Rectangle {
@@ -161,7 +273,15 @@ func keepIn(r, screen image.Rectangle) image.Rectangle {
 // Run handles input until the editor closes, then takes everything off the
 // screen. It returns true if the user closed it by copying.
 func (p *InPlace) Run() (copied bool) {
-	defer p.c.Close()
+	stop := make(chan struct{})
+	go p.blink(stop)
+	defer func() {
+		close(stop)
+		p.mu.Lock()
+		p.disconnected = true
+		p.mu.Unlock()
+		p.c.Close()
+	}()
 	for {
 		ev, err := p.c.WaitForEvent()
 		if ev == nil && err == nil {
@@ -171,12 +291,14 @@ func (p *InPlace) Run() (copied bool) {
 		// can't get ahead of the drawing.
 		for ev != nil || err != nil {
 			p.handle(ev)
+			p.follow() // so the next press of a button knows what this one did
 			ev, err = p.c.PollForEvent()
 		}
 		if p.ed.Closed {
 			p.leave()
 			return p.ed.Copied
 		}
+		p.follow()
 		p.redraw()
 		p.c.Sync()
 	}
@@ -187,7 +309,7 @@ func (p *InPlace) leave() {
 	if f, err := xproto.GetInputFocus(p.c).Reply(); err == nil && f.Focus == p.canvas {
 		xproto.SetInputFocus(p.c, xproto.InputFocusPointerRoot, p.lastFocus, xproto.TimeCurrentTime)
 	}
-	for _, w := range []xproto.Window{p.status, p.bar, p.canvas} {
+	for _, w := range p.windows() {
 		xproto.DestroyWindow(p.c, w)
 	}
 	p.c.Sync()
@@ -214,7 +336,7 @@ func (p *InPlace) waitGone() {
 }
 
 // leftovers is what the editor drew inside the frame that wasn't there before:
-// the marks, the dashes, and the bar and status line where they lie over it.
+// the marks, the dashes, and the bar, status line and lamp where they lie over it.
 type leftovers struct {
 	in   image.Rectangle // the part of the picture they are all in
 	view *image.RGBA
@@ -235,6 +357,9 @@ func (p *InPlace) leftovers() leftovers {
 	}
 	if p.statusAt.Overlaps(p.frame) {
 		put(appdraw.Tag(p.statusText), p.statusAt)
+	}
+	if f := p.drawnLamp.feed; p.lampAt.Overlaps(p.frame) {
+		put(appdraw.Lamp(f, f.String(), p.drawnLamp.lit), p.lampAt)
 	}
 	differs := func(x, y int) bool { return view.RGBAAt(x, y) != before.RGBAAt(x, y) }
 	l := leftovers{view: view}
@@ -275,13 +400,12 @@ func (l leftovers) shownIn(bgra []byte) bool {
 // otherwise be behind it, then brings it back with the keyboard. Only from
 // something Run has called.
 func (p *InPlace) Aside(f func()) {
-	ws := []xproto.Window{p.canvas, p.bar, p.status}
-	for _, w := range ws {
+	for _, w := range p.windows() {
 		xproto.UnmapWindow(p.c, w)
 	}
 	p.c.Sync()
 	f()
-	for _, w := range ws {
+	for _, w := range p.windows() {
 		xproto.MapWindow(p.c, w)
 	}
 	p.opened = time.Now() // the closing dialog gives the keyboard to another window
@@ -319,9 +443,12 @@ func (p *InPlace) handle(ev xgb.Event) {
 		case e.Event == p.canvas:
 			p.ed.Move(at, e.State&xproto.ModMaskShift != 0)
 		case p.barDrag != nil:
+			p.barMoved = true
 			p.barAt = keepIn(image.Rectangle{Max: p.barAt.Size()}.Add(image.Pt(int(e.RootX), int(e.RootY)).Sub(*p.barDrag)), p.screen)
+			p.placeLamp()
 			p.placeStatus()
 			p.move(p.bar, p.barAt)
+			p.move(p.lamp, p.lampAt)
 			p.move(p.status, p.statusAt)
 		default:
 			p.ed.Hover(p.ed.ButtonAt(at))
@@ -344,6 +471,8 @@ func (p *InPlace) handle(ev xgb.Event) {
 			p.drawnBar = barState{} // no such state: the bar always has a tool
 		case p.status:
 			p.statusText = ""
+		case p.lamp:
+			p.drawnLamp = lampState{}
 		}
 	}
 }
@@ -374,7 +503,21 @@ func (p *InPlace) redraw() {
 		img := p.ed.Bar()
 		p.put(xproto.Drawable(p.bar), img, img.Bounds())
 	}
-	if s := p.ed.Status(); s != p.statusText {
+	p.mu.Lock()
+	dark := p.dark && !p.steady
+	p.mu.Unlock()
+	lamp := lampState{p.feed(), !dark || !p.feed().Blinks()}
+	moved := lamp.feed != p.drawnLamp.feed
+	if lamp != p.drawnLamp {
+		p.drawnLamp = lamp
+		if moved {
+			p.placeLamp()
+			p.move(p.lamp, p.lampAt)
+		}
+		img := appdraw.Lamp(lamp.feed, lamp.feed.String(), lamp.lit)
+		p.put(xproto.Drawable(p.lamp), img, img.Bounds())
+	}
+	if s := p.ed.Status(); s != p.statusText || moved {
 		p.statusText = s
 		p.placeStatus()
 		p.move(p.status, p.statusAt)

@@ -24,13 +24,16 @@ code is too small or a row of labels needs to fit, and stops the camera.
   switchable with Ctrl+Alt+1–9, editable as a JSON file.
 - Global shortcuts (Ctrl+Alt+…), configurable.
 - On-screen outline and size tag, outside the captured area.
+- A lamp outside the frame that says what a call can see.
 - `make install`: binary in `~/.local/bin`, menu entry, optional autostart.
 
 Accepted by the maintainer 2026-11-17 (design review v2: drag handles on a pinned frame, Edit shortcuts file… in the menu).
 
 ## Non-goals
 
-- Wayland, recording, audio, scenes or overlays (OBS does that).
+- Wayland, recording, audio, scenes (OBS does that).
+- Overlays on the camera, except the user's own markup on a frozen picture
+  (issue #13). Nothing is ever drawn over a moving one.
 - Being a dependency of any other app. It is a desk tool.
 - Root privileges. The kernel module is set up once, outside the app.
 

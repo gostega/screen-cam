@@ -26,7 +26,8 @@ var groups = [][]Command{
 	{ToolSelect, ToolArrow, ToolBox, ToolCircle, ToolText, ToolNumber, ToolPixelate, ToolHighlight},
 	{Colour0, Colour1, Colour2, Colour3},
 	{Undo, Redo},
-	{Copy, Save, Close},
+	{ToggleFeed, ToggleMarkup},
+	{ToWindow, Copy, Save, Close},
 }
 
 // button is a command and where it is on the bar.
@@ -36,18 +37,32 @@ type button struct {
 }
 
 // barKind is what a bar has beyond the usual buttons: dots to drag it by, and
-// the button that moves the picture to a window.
-type barKind struct{ grip, window bool }
+// the buttons for the camera feed and for moving the picture to a window.
+type barKind struct{ grip, feed, window bool }
+
+// has is whether c is on this kind of bar.
+func (k barKind) has(c Command) bool {
+	switch c {
+	case ToggleFeed, ToggleMarkup:
+		return k.feed
+	case ToWindow:
+		return k.window
+	}
+	return true
+}
 
 // barState is what the bar's look depends on.
 type barState struct {
 	tool, hover Command
 	colour      int
 	undo, redo  bool
+	kind        barKind
+	live        bool
+	markup      bool
 }
 
 func (e *Editor) barState() barState {
-	return barState{e.Tool, e.hover, e.Colour, e.Doc.CanUndo(), e.Doc.CanRedo()}
+	return barState{e.Tool, e.hover, e.Colour, e.Doc.CanUndo(), e.Doc.CanRedo(), e.bar, e.live, e.markup}
 }
 
 // layout places the buttons, and returns the lines between groups and the
@@ -57,12 +72,12 @@ func layout(k barKind) (bs []button, lines []int, size image.Point) {
 	if k.grip {
 		x += gripW
 	}
-	groups := groups
-	if k.window {
-		groups = slices.Insert(slices.Clone(groups), len(groups)-1, []Command{ToWindow})
-	}
-	for i, g := range groups {
-		if i > 0 {
+	for _, g := range groups {
+		g = slices.DeleteFunc(slices.Clone(g), func(c Command) bool { return !k.has(c) })
+		if len(g) == 0 {
+			continue
+		}
+		if len(bs) > 0 {
 			lines = append(lines, x+gapW/2)
 			x += gapW
 		}
@@ -93,7 +108,23 @@ func (e *Editor) ButtonAt(p image.Point) Command {
 	return None
 }
 
-func label(c Command) string {
+func (e *Editor) label(c Command) string {
+	switch c {
+	case ToggleFeed:
+		s := "Start the feed"
+		if e.live {
+			s = "Stop the feed"
+		}
+		if e.feed.Key != "" {
+			s += " (" + e.feed.Key + ")"
+		}
+		return s
+	case ToggleMarkup:
+		if e.live && e.markup {
+			return "Hide the markup from the feed"
+		}
+		return "Show the markup on the feed"
+	}
 	return map[Command]string{
 		ToolSelect: "Select (V)", ToolArrow: "Arrow (A)", ToolBox: "Box (B)", ToolCircle: "Circle (C)",
 		ToolText: "Text (T)", ToolNumber: "Number (N)", ToolPixelate: "Pixelate (P)", ToolHighlight: "Highlight (H)",
@@ -136,14 +167,23 @@ func (e *Editor) Bar() *image.RGBA {
 		case b.cmd >= Colour0 && b.cmd <= Colour3:
 			e.swatch(img, b)
 			continue
-		case b.cmd == e.Tool:
+		case b.cmd == ToggleFeed && e.live:
+			c = appdraw.Red
+		case b.cmd == ToggleMarkup && !e.live:
+			c = iconDim
+		case b.cmd == e.Tool, b.cmd == ToggleMarkup && e.markup:
 			fill(img, b.at, barOn)
 			fill(img, image.Rect(b.at.Min.X, b.at.Max.Y-2, b.at.Max.X, b.at.Max.Y), appdraw.Red)
 			c = white
 		case b.cmd == Undo && !e.Doc.CanUndo(), b.cmd == Redo && !e.Doc.CanRedo():
 			c = iconDim
 		}
-		icon(img, b.cmd, b.at.Min.Add(image.Pt(7, 7)), c)
+		at := b.at.Min.Add(image.Pt(7, 7))
+		if b.cmd == ToggleFeed && !e.live {
+			crossedOut(img, at, c)
+			continue
+		}
+		icon(img, b.cmd, at, c)
 	}
 	return img
 }
@@ -227,6 +267,13 @@ func icon(img *image.RGBA, cmd Command, at image.Point, c color.Color) {
 		line(17, 8, 8, 8)
 		arc(8, 12, 4, 270, 90)
 		line(8, 16, 11, 16)
+	case ToggleFeed:
+		line(2, 5, 13, 5, 13, 15, 2, 15, 2, 5)
+		line(13, 9, 18, 6, 18, 14, 13, 11)
+	case ToggleMarkup: // a pencil on a screen
+		line(9, 14, 2, 14, 2, 3, 18, 3, 18, 6)
+		line(5, 17.5, 9, 17.5)
+		line(11.5, 17.5, 12.3, 14.3, 16.3, 10.3, 18.7, 12.7, 14.7, 16.7, 11.5, 17.5)
 	case ToWindow:
 		line(9, 5, 3, 5, 3, 17, 15, 17, 15, 11)
 		line(9, 11, 17, 3)
@@ -243,6 +290,20 @@ func icon(img *image.RGBA, cmd Command, at image.Point, c color.Color) {
 		line(15, 5, 5, 15)
 	}
 	s.Fill(img, c)
+}
+
+// crossedOut is the camera with a line through it, kept clear of the camera's
+// own lines.
+func crossedOut(img *image.RGBA, at image.Point, c color.Color) {
+	icon(img, ToggleFeed, at, c)
+	stroke := func(w float64, c color.Color) {
+		var s ink.Shape
+		x, y := float64(at.X), float64(at.Y)
+		s.Add(ink.Line(ink.P{X: x + 2.2, Y: y + 16.2}, ink.P{X: x + 15.8, Y: y + 1.8}, w))
+		s.Fill(img, c)
+	}
+	stroke(5, img.At(at.X-4, at.Y-4)) // the button's own background
+	stroke(1.7, c)
 }
 
 // copyTo draws img on dst with its top left corner at at.

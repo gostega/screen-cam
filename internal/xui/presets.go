@@ -11,7 +11,7 @@ import (
 )
 
 // presetBar is the presets and their numbers above the frame, in the size
-// tag's red and level with the frame's right edge. Like the hint bar it shows
+// tag's red and level with the frame's right edge, or beside the lamp there. Like the hint bar it shows
 // whenever the outline does, also while the frame moves.
 type presetBar struct {
 	win   xproto.Window
@@ -58,7 +58,8 @@ func (u *UI) layoutPresets(r viewport.Rect, on, raise bool) {
 	var x, y, w, h int
 	text := ""
 	if visible {
-		text = presetText(p.held, p.items, r.W+2*border)
+		inset := u.lampRoom(r, true)
+		text = presetText(p.held, p.items, r.W+2*border-inset)
 		w, h = draw.TextSize(text, 1)
 		w, h = w+8, h+8
 		gap := border
@@ -72,7 +73,10 @@ func (u *UI) layoutPresets(r viewport.Rect, on, raise bool) {
 		if u.hintShown {
 			others = append(others, u.hintBox)
 		}
-		x, y, visible = presetSpot(r, gap, w, h, others, u.screenW, u.screenH)
+		if u.lamp.shown {
+			others = append(others, u.lamp.box)
+		}
+		x, y, visible = presetSpot(r, gap, inset, w, h, others, u.screenW, u.screenH)
 	}
 	p.shown, p.box = visible, [4]int{x, y, w, h}
 	if !visible {
@@ -86,11 +90,11 @@ func (u *UI) layoutPresets(r viewport.Rect, on, raise bool) {
 	}
 }
 
-// presetSpot is where a w×h bar goes: above r with their right edges level,
-// moved up over any of others (x, y, w, h each) in the way. With no room
+// presetSpot is where a w×h bar goes: above r with their right edges level, or
+// the bar's inset to the left, moved up over any of others (x, y, w, h each) in the way. With no room
 // above it goes below, moved down likewise. ok is false if neither fits.
-func presetSpot(r viewport.Rect, gap, w, h int, others [][4]int, screenW, screenH int) (x, y int, ok bool) {
-	x = max(min(r.X+r.W+border, screenW)-w, 0)
+func presetSpot(r viewport.Rect, gap, inset, w, h int, others [][4]int, screenW, screenH int) (x, y int, ok bool) {
+	x = max(min(r.X+r.W+border, screenW)-inset-w, 0)
 	for _, up := range []bool{true, false} {
 		y = r.Y + r.H + gap
 		if up {

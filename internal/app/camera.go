@@ -24,6 +24,8 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 	frame.NewScaler(OutW, OutH, off).Render(draw.BGRA(draw.OffCard(OutW, OutH, a.cfg().Shortcuts.Toggle)), OutW*4)
 	var sc *frame.Scaler
 	drawn := false // out holds a picture from this run of the camera
+	marked := aired{out: frame.NewI420(OutW, OutH)}
+	var last *frame.I420 // what to go on sending while the picture is held
 
 	tick := time.NewTicker(time.Second / time.Duration(a.cfg().FPS))
 	defer tick.Stop()
@@ -46,16 +48,27 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			img, err = x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
 		}
 		a.grabMu.Unlock()
-		if !live || hold && !drawn {
-			drawn = false
-			if err := cam.Write(off.Buf); err != nil {
-				a.cameraFailed(err)
-				return
+		if !live {
+			drawn, last = false, nil
+		} else if hold {
+			switch annotating, markup, earlier := a.annotated(); {
+			case !annotating: // as it was, until the hold is over
+			case markup:
+				if a.air.draw(&marked) {
+					last = marked.out
+				}
+			case earlier && drawn:
+				last = out
+			default: // never the unmarked picture: it may be what is being hidden
+				last = nil
 			}
-			continue
 		}
-		if hold {
-			if err := cam.Write(out.Buf); err != nil {
+		if !live || hold {
+			pic := off
+			if last != nil {
+				pic = last
+			}
+			if err := cam.Write(pic.Buf); err != nil {
 				a.cameraFailed(err)
 				return
 			}
@@ -68,19 +81,25 @@ func (a *App) runCamera(cam camera, x *capture.X, stop <-chan struct{}) {
 			sc = frame.NewScaler(r.W, r.H, out)
 		}
 		sc.Render(img, r.W*4)
-		drawn = true
+		drawn, last = true, out
 		if err := cam.Write(out.Buf); err != nil {
 			a.cameraFailed(err)
 			return
 		}
+		a.mu.Lock()
+		if a.sending == r { // else the camera has been off since
+			a.sent = r
+		}
+		a.mu.Unlock()
 	}
 }
 
 // frameRect is this frame's viewport: centred on the pointer when following,
 // where it was left when pinned. It also moves the outline to match. hold
-// means keep sending the last picture: an area is being drawn, and its
-// outline could cross the frame, or the frame is being annotated, or the panel beside the frame has only just
-// gone, and a compositor may still show it. The camera must never see either.
+// means don't take a picture: an area is being drawn, and its outline could
+// cross the frame, or the frame is being annotated, or the panel beside the
+// frame has only just gone, and a compositor may still show it. The camera must
+// never see any of those.
 func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -96,5 +115,9 @@ func (a *App) frameRect(x *capture.X) (r viewport.Rect, live, hold bool) {
 		}
 	}
 	a.ui.Move(a.rect)
-	return a.rect, true, a.ui.PanelSettling()
+	hold = a.ui.PanelSettling()
+	if !hold {
+		a.sending = a.rect
+	}
+	return a.rect, true, hold
 }

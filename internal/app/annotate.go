@@ -55,16 +55,43 @@ func (a *App) edit(r viewport.Rect, s *taken) {
 		a.endAnnotating(false, err == nil)
 		return
 	}
+	a.mu.Lock()
+	a.wentOff = false
+	a.mu.Unlock()
 	copied, moved, err := a.runEditor(r, s)
 	if err != nil {
 		notify("Could not annotate", err.Error())
 	}
 	debugf("annotate done copied=%v", copied)
+	a.stopFeedIfUnsafe(r)
+	a.refresh() // so the lamp is right as soon as it shows
 	a.ui.SetAnnotating(false)
 	if copied {
 		a.showTag("Copied to clipboard")
 	}
 	a.endAnnotating(copied, moved)
+}
+
+// stopFeedIfUnsafe turns the camera off as the editor on r closes, unless a call
+// was already looking at r as it is (live feed review F6). If it has seen the
+// marks, or never had an earlier picture of r, going live could show it
+// something that was pixelated.
+func (a *App) stopFeedIfUnsafe(r viewport.Rect) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.live || !a.markup && a.sent == r {
+		return
+	}
+	a.live, a.markup, a.sending, a.sent = false, false, viewport.Rect{}, viewport.Rect{}
+	a.wentOff, a.wentOffAt = true, time.Now()
+	if a.hideTimer != nil { // from before the editor; it would take the lamp's sentence away
+		a.hideTimer.Stop()
+		a.hideTimer = nil
+	}
+	debugf("feed off after annotating")
+	if !a.ui.LampFits(r) { // so it can't say so
+		go notify("Feed off", "Closing the editor turned the feed off, so that nothing you hid is uncovered.")
+	}
 }
 
 // endAnnotating lets the frame and the camera go on. copied leaves the frame
@@ -73,16 +100,17 @@ func (a *App) endAnnotating(copied, moved bool) {
 	// A compositor shows the editor for a moment after it has gone.
 	time.Sleep(selectSettle)
 	a.mu.Lock()
-	a.annotating = false
+	a.annotating, a.markup = false, false
+	a.air.set(nil, image.Rectangle{}) // after that, so the camera goes straight on to the live picture
 	live := a.live
 	if copied || moved {
 		a.waiting = false // what the frame was left up for is done
 	}
 	stay := a.waiting || a.helping
-	if !live && copied {
+	if !live && (copied || a.wentOff) {
 		a.hideSoonLocked()
 	}
-	if !live && !copied && !stay {
+	if !live && !copied && !a.wentOff && !stay {
 		a.ui.Hide() // before a.mu is let go, or it could hide the next one's frame
 	}
 	a.mu.Unlock()
@@ -140,6 +168,11 @@ func (a *App) runEditor(r viewport.Rect, s *taken) (copied, moved bool, err erro
 		return "", true
 	})
 
+	a.mu.Lock()
+	live, markup, key := a.live, a.markup, a.conf.Shortcuts.Toggle
+	a.mu.Unlock()
+	ed.OfferFeed(edit.Feed{Show: a.air.set, Toggle: a.toggleFeed, Markup: a.setMarkup, Key: key, Steady: a.steady.Load()}, live, markup)
+
 	// The camera may have decided on a picture just before a.annotating was
 	// set. Let it finish, so the editor can't be in it.
 	a.grabMu.Lock()
@@ -161,7 +194,14 @@ func (a *App) runEditor(r viewport.Rect, s *taken) (copied, moved bool, err erro
 			}
 		}()
 	}
+	a.mu.Lock()
+	a.inPlace = win
+	a.mu.Unlock()
+	a.updateEditor() // the camera may have gone on or off meanwhile
 	copied = win.Run()
+	a.mu.Lock()
+	a.inPlace = nil
+	a.mu.Unlock()
 	return copied, moved, nil
 }
 

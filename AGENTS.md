@@ -16,7 +16,8 @@ against codes shown on screen. Pure Go, X11 only.
    screenshots, release builds, `install.sh`) — backlog milestone m-3, GitHub
    issues #1–#4, one PR each.
    **Also current: annotating** (issue #13), four PRs. Review v1 accepted
-   2026-12-30, in `docs/design.md` §Annotating a screenshot.
+   2026-12-30, in `docs/design.md` §Annotating a screenshot, and §The live feed
+   for what a call may see: read that before touching the camera while annotating.
 5. The M3 design review (v1, 2026-11-17):
    https://claude.ai/artifact/DKsU1ZM9ug9kVFo18DqBei — figures
    `screen-hints`, `screenshot-flash`, `tray-menu-m3`, `config-file`;
@@ -36,7 +37,7 @@ against codes shown on screen. Pure Go, X11 only.
   desktop glue (zenity, notifications, autostart, single-instance lock), the
   editor windows' own process, `screen-cam edit` (`editor.go`), and
   `screen-cam <action>` sent to the running app (`control.go`).
-- `internal/xui` — global shortcuts, the outline, size tag, hint bar, the
+- `internal/xui` — global shortcuts, the outline, size tag, live lamp, hint bar, the
   presets above the frame, the panel of shortcuts beside it, and drag handles
   (override-redirect windows, all outside the viewport).
 - `internal/markup` — a picture with marks on it: undo, hit testing, rendering.
