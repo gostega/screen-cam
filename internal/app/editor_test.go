@@ -1247,6 +1247,8 @@ func TestAnnotateWhilePictureOnItsWay(t *testing.T) {
 	if !live {
 		t.Error("closing with no marks turned the feed off")
 	}
+	// The editor is up, or about to be. Close it, or it covers the next test.
+	d.wait("the editor to close", func() bool { d.key(0xff1b); time.Sleep(50 * time.Millisecond); return !a.busy() })
 }
 
 // counting is a camera that only says it was given a picture.
