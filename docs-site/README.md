@@ -23,6 +23,6 @@ Everything in the pictures is made up, and must stay that way: this site is publ
 
 ## Going live
 
-`.github/workflows/pages.yml` publishes the site when a release is tagged, so it matches the version people download. Run it by hand from the Actions tab to publish `main` sooner. `version.json` on the live site says which commit is up.
+`.github/workflows/pages.yml` publishes the site when a release is tagged, so it matches the version people download. Only release tags can publish. To publish a release again, run it by hand from the Actions tab and choose the tag, not a branch. `version.json` on the live site says which commit is up.
 
 The repository's Pages setting has to be "GitHub Actions" first, which is done once.
