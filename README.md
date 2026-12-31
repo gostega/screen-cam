@@ -120,8 +120,8 @@ and `Ctrl+S` saves it to the screenshot folder, both leaving it open. `Enter`
 copies and closes. `Esc` closes, and asks for a second `Esc` if that would lose
 marks.
 
-Until you copy the marked picture, the clipboard still holds the original,
-without anything you hid. Use the black box for anything short, such as a PIN:
+Until you copy the marked picture, the clipboard still holds the original, with
+nothing hidden, and that is what a paste gives. Use the black box for anything short, such as a PIN:
 pixelation can sometimes be worked out, and a black box can't.
 
 To mark up every screenshot, turn on **Preferences ▸ Annotate every screenshot**.

@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -142,11 +143,32 @@ func (m Mark) Paints() image.Rectangle {
 // bounds.
 func (d *Doc) Render(dst *image.RGBA, items []Item) {
 	draw.Draw(dst, dst.Bounds(), d.base, dst.Bounds().Min, draw.Src)
+	var black []image.Rectangle
 	for _, it := range items {
-		if it.Paints().Overlaps(dst.Bounds()) {
-			d.paint(dst, it)
+		if it.Kind == Blackout {
+			black = append(black, it.Rect())
 		}
 	}
+	for _, it := range items {
+		if it.Paints().Overlaps(dst.Bounds()) {
+			d.paint(dst, it, black)
+		}
+	}
+}
+
+// Affects is every pixel that changes when it is added to items or taken away:
+// what it paints, and for a black box the pixelated areas it lies over, which
+// leave out what is under it.
+func (it Item) Affects(items []Item) image.Rectangle {
+	r := it.Paints()
+	if it.Kind == Blackout {
+		for _, o := range items {
+			if o.Kind == Pixelate && o.Rect().Overlaps(it.Rect()) {
+				r = r.Union(o.Rect())
+			}
+		}
+	}
+	return r
 }
 
 // Picture is the finished picture: the marks and nothing else.
@@ -156,12 +178,12 @@ func (d *Doc) Picture() *image.RGBA {
 	return out
 }
 
-func (d *Doc) paint(dst *image.RGBA, it Item) {
+func (d *Doc) paint(dst *image.RGBA, it Item, black []image.Rectangle) {
 	c := Colours[it.Colour]
 	r := it.Rect()
 	switch it.Kind {
 	case Pixelate:
-		d.pixelate(dst, r)
+		d.pixelate(dst, r, black)
 	case Highlight:
 		tint(dst, r)
 	case Blackout:
@@ -289,7 +311,9 @@ func blockSize(w, h int) int { return max(14, min(32, min(w, h)/3)) }
 
 // pixelate fills r with blocks of the picture's average colour. The blocks
 // divide r evenly, so none is ever finer than blockSize, not even at an edge.
-func (d *Doc) pixelate(dst *image.RGBA, r image.Rectangle) {
+// What is in black is left out of the averages, or a block reaching out from
+// under a black box would show its colour.
+func (d *Doc) pixelate(dst *image.RGBA, r image.Rectangle, black []image.Rectangle) {
 	r = r.Intersect(d.Bounds())
 	if r.Empty() {
 		return
@@ -300,20 +324,29 @@ func (d *Doc) pixelate(dst *image.RGBA, r image.Rectangle) {
 		for i := range nx {
 			b := image.Rect(r.Min.X+r.Dx()*i/nx, r.Min.Y+r.Dy()*j/ny, r.Min.X+r.Dx()*(i+1)/nx, r.Min.Y+r.Dy()*(j+1)/ny)
 			if b.Overlaps(dst.Bounds()) {
-				draw.Draw(dst, b, image.NewUniform(d.average(b)), image.Point{}, draw.Src)
+				draw.Draw(dst, b, image.NewUniform(d.average(b, black)), image.Point{}, draw.Src)
 			}
 		}
 	}
 }
 
-func (d *Doc) average(b image.Rectangle) color.RGBA {
-	var r, g, bl int
+func (d *Doc) average(b image.Rectangle, black []image.Rectangle) color.RGBA {
+	black = slices.DeleteFunc(slices.Clone(black), func(k image.Rectangle) bool { return !k.Overlaps(b) })
+	var r, g, bl, n int
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		row := d.base.Pix[d.base.PixOffset(b.Min.X, y):]
+	pixels:
 		for x := 0; x < b.Dx()*4; x += 4 {
-			r, g, bl = r+int(row[x]), g+int(row[x+1]), bl+int(row[x+2])
+			for _, k := range black {
+				if image.Pt(b.Min.X+x/4, y).In(k) {
+					continue pixels
+				}
+			}
+			r, g, bl, n = r+int(row[x]), g+int(row[x+1]), bl+int(row[x+2]), n+1
 		}
 	}
-	n := b.Dx() * b.Dy()
+	if n == 0 { // all of it is under a black box
+		return color.RGBA{A: 0xff}
+	}
 	return color.RGBA{uint8(r / n), uint8(g / n), uint8(bl / n), 0xff}
 }

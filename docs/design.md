@@ -146,6 +146,8 @@ Choices made while building:
 - **The black box has no colours and no edge** (issue #24). It is there to hide,
   so nothing of the picture shows through it: it is drawn over every pixelated
   area, whichever came first. Other marks go on top of it.
+- **What is under a black box is left out of the pixelation round it.** A block
+  that reaches out from under the box would otherwise show its average colour.
 - **The line is always level** (issue #36), with or without Shift. An arrow can
   go at any angle.
 - **Pixelate blocks are at least 14 pixels**, and up to 32 for a tall area,

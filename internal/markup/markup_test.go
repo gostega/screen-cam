@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math/rand/v2"
 	"os"
@@ -156,6 +157,34 @@ func TestBlackoutHidesEverything(t *testing.T) {
 	d.Add(box)
 	if d.Picture().RGBAAt(60, 75) != Colours[0] {
 		t.Error("an older arrow is hidden by it")
+	}
+}
+
+// TestBlackoutUnderPixelate changes what is under a black box that lies over
+// part of a pixelated area. Nothing else in the picture may change with it.
+func TestBlackoutUnderPixelate(t *testing.T) {
+	r := image.Rect(60, 50, 140, 90)
+	marked := func(under color.RGBA) *image.RGBA {
+		p := picture(300, 200)
+		draw.Draw(p, r, image.NewUniform(under), image.Point{}, draw.Src)
+		d := New(p)
+		d.Add(Mark{Kind: Pixelate, From: pt(20, 20), To: pt(220, 160)})
+		d.Add(Mark{Kind: Blackout, From: r.Min, To: r.Max})
+		return d.Picture()
+	}
+	a, b := marked(color.RGBA{0xff, 0, 0, 0xff}), marked(color.RGBA{0, 0xff, 0xff, 0xff})
+	if !bytes.Equal(a.Pix, b.Pix) {
+		t.Error("what is under the black box shows in the blocks round it")
+	}
+	plain := New(picture(300, 200))
+	plain.Add(Mark{Kind: Pixelate, From: pt(20, 20), To: pt(220, 160)})
+	before, items := plain.Picture(), Items([]Mark{{Kind: Pixelate, From: pt(20, 20), To: pt(220, 160)}, {Kind: Blackout, From: r.Min, To: r.Max}})
+	for y := range 200 {
+		for x := range 300 {
+			if a.RGBAAt(x, y) != before.RGBAAt(x, y) && !pt(x, y).In(items[1].Affects(items)) {
+				t.Fatalf("the black box changes %d,%d, outside what it affects", x, y)
+			}
+		}
 	}
 }
 

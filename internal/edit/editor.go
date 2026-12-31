@@ -450,10 +450,10 @@ func (e *Editor) Refresh() image.Rectangle {
 				continue
 			}
 			if i < len(items) {
-				dirty = dirty.Union(items[i].Paints())
+				dirty = dirty.Union(items[i].Affects(items))
 			}
 			if i < len(e.shown) {
-				dirty = dirty.Union(e.shown[i].Paints())
+				dirty = dirty.Union(e.shown[i].Affects(e.shown))
 			}
 		}
 		e.updateAir(items, dirty)
