@@ -1,11 +1,13 @@
 package xui
 
 import (
+	"image"
 	"slices"
 	"time"
 
 	"github.com/jezek/xgb/xproto"
 
+	"github.com/gostega/screen-cam/internal/draw"
 	"github.com/gostega/screen-cam/internal/viewport"
 )
 
@@ -49,7 +51,6 @@ type leftPlace struct {
 // look is a pixel that an overlay covers now and none did before.
 type look struct {
 	x, y    int
-	dark    bool
 	outline bool // which is another colour while it flashes
 }
 
@@ -110,6 +111,16 @@ func (u *UI) lookFor(moved []xproto.Window) {
 		if !p.on {
 			continue
 		}
+		if u.isDark(w) {
+			// One of its corners. Wherever it went, one is on new ground.
+			for _, at := range [][2]int{{p.x, p.y}, {p.x + p.w - 1, p.y}, {p.x, p.y + p.h - 1}, {p.x + p.w - 1, p.y + p.h - 1}} {
+				if free(w, at[0], at[1]) {
+					c.looks = append(c.looks, look{x: at[0], y: at[1]})
+					break
+				}
+			}
+			continue
+		}
 		// Along the sides, clear of any lettering, and of the picture in the
 		// middle of a handle. Moved a little, only the far edge is new.
 		for _, f := range []int{1, 7, 3, 5} {
@@ -123,7 +134,7 @@ func (u *UI) lookFor(moved []xproto.Window) {
 			for _, x := range xs {
 				for _, y := range ys {
 					if !found && free(w, x, y) {
-						c.looks = append(c.looks, look{x: x, y: y, dark: u.isDark(w), outline: slices.Contains(u.edges[:], w)})
+						c.looks = append(c.looks, look{x: x, y: y, outline: slices.Contains(u.edges[:], w)})
 						found = true
 					}
 				}
@@ -208,19 +219,31 @@ func (u *UI) Clear(r viewport.Rect) bool {
 	return true
 }
 
-// showing is how many of looks have an overlay's colour on the screen.
+// barPixels is the picture of a dark bar as the server wants it, with a red
+// pixel in each corner to look for. The bar's own colour won't do: a dark page
+// has it already, before the bar is there.
+func barPixels(img *image.RGBA) []byte {
+	pix := draw.BGRA(img)
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	for _, at := range []int{0, w - 1, (h - 1) * w, h*w - 1} {
+		pix[4*at], pix[4*at+1], pix[4*at+2] = 0x3a, 0x4a, 0xff
+	}
+	return pix
+}
+
+// showing is how many of looks are red on the screen.
 func (u *UI) showing(looks []look) int {
 	asked := make([]xproto.GetImageCookie, len(looks))
 	for i, l := range looks {
 		asked[i] = xproto.GetImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(u.root), int16(l.x), int16(l.y), 1, 1, 0xffffffff)
 	}
 	n := 0
-	for i, l := range looks {
+	for i := range looks {
 		img, err := asked[i].Reply()
 		if err != nil || len(img.Data) < 3 {
 			continue
 		}
-		if ours(img.Data, l.dark, false) {
+		if ours(img.Data, false, false) {
 			n++
 		}
 	}

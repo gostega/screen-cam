@@ -23,6 +23,7 @@ func TestClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer u.Close()
+	go u.Run() // which paints the bars again once they are uncovered
 	colour := uint32(0xe0e0e0)
 	window := func(x, y, w, h int) xproto.Window {
 		id := u.window(colour, 0, 0)
@@ -139,6 +140,32 @@ func TestClear(t *testing.T) {
 	if u.clearing.blind || u.clearing.part {
 		t.Error("it still thinks something is in the way")
 	}
+
+	// On a dark page with only the lamp up, the page's own colour mustn't pass
+	// for the lamp in its new place. Something dark lies over it all, as if a
+	// slow compositor hadn't drawn the lamp yet.
+	u.SetOutline(false)
+	time.Sleep(clearLimit)
+	colour = 0x202020
+	cover = window(0, 0, u.screenW, u.screenH)
+	r.Y -= 40 // over the lamp's old place
+	if d := move(0); d < clearLimit-100*time.Millisecond {
+		t.Errorf("on a dark page, it took the page for the lamp after %v", d)
+	}
+	xproto.UnmapWindow(u.c, cover)
+	cover = 0
+	time.Sleep(100 * time.Millisecond)
+	page = window(0, 0, u.screenW, u.screenH)
+	xproto.ConfigureWindow(u.c, page, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeBelow})
+	xproto.MapWindow(u.c, page)
+	for range 3 { // the first may still be looking at the old places
+		r.Y -= 40
+		first = move(0)
+	}
+	if first > 100*time.Millisecond {
+		t.Errorf("on a dark page, with the lamp in view, it took %v", first)
+	}
+	u.SetOutline(true)
 
 	// Switched off, the outline has nothing to show for it, and the places
 	// outside the frame must still count once the frame covers them.
