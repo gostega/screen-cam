@@ -27,7 +27,7 @@ RELEASES=${SCREEN_CAM_RELEASES:-$REPO_URL/releases}
 PREFIX=${PREFIX:-$HOME/.local}
 BIN=$PREFIX/bin/screen-cam
 APPS=${SCREEN_CAM_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications} # the Makefile passes its own
-AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+AUTOSTART=${SCREEN_CAM_AUTOSTART:-${XDG_CONFIG_HOME:-$HOME/.config}/autostart}
 DEVICE_NR=10
 
 TAG=latest
@@ -46,7 +46,7 @@ while [ $# -gt 0 ]; do
     --no-start) START=0 ;;
     --yes) YES=1 ;;
     --uninstall) ACTION=uninstall ;;
-    --open-with) ACTION=open-with ;; # only that step, for `make install`
+    --entries) ACTION=entries ;; # only that step, for `make install`
     -h|--help) sed -n '2,22p' "$0" 2>/dev/null || say "see $REPO_URL"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
@@ -82,6 +82,21 @@ stop_app() {
   while running && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
 }
 
+# entry <file> [edit]: write what `screen-cam desktop-entry [edit]` says to file,
+# unless it is there already. The desktop loads every application again after any
+# write to that folder, and Cinnamon can stop for seconds while it does.
+entry() {
+  file=$1; shift
+  text=$("$BIN" desktop-entry "$@")
+  if [ -f "$file" ] && [ "$text" = "$(cat "$file")" ]; then return 0; fi
+  printf '%s\n' "$text" > "$file"
+}
+
+# listed is whether the file manager's index has the Open With entry.
+listed() {
+  ! command -v update-desktop-database >/dev/null 2>&1 || grep -qs screen-cam-edit.desktop "$APPS/mimeinfo.cache"
+}
+
 # open_with puts Screen Cam in the file manager's Open With menu for images, in
 # releases that can edit one. Where the desktop names no default viewer, the
 # newest entry can become it, so put back whatever opened each type before.
@@ -93,14 +108,15 @@ open_with() {
     fi
     return 0
   fi
-  mkdir -p "$APPS"
+  before=$(cat "$APPS/screen-cam-edit.desktop" 2>/dev/null || true)
+  if [ "$before" = "$("$BIN" desktop-entry edit)" ] && listed; then return 0; fi
   viewers=
   if command -v xdg-mime >/dev/null 2>&1; then
     for t in png jpeg gif webp bmp; do
       viewers="$viewers $t:$(xdg-mime query default "image/$t" 2>/dev/null || true)"
     done
   fi
-  "$BIN" desktop-entry edit > "$APPS/screen-cam-edit.desktop"
+  entry "$APPS/screen-cam-edit.desktop" edit
   if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$APPS" || true; fi
   for v in $viewers; do
     t=image/${v%%:*} was=${v#*:}
@@ -111,7 +127,14 @@ open_with() {
     fi
   done
 }
-if [ "$ACTION" = open-with ]; then open_with; exit 0; fi
+
+entries() {
+  mkdir -p "$APPS" "$AUTOSTART"
+  entry "$APPS/screen-cam.desktop"
+  entry "$AUTOSTART/screen-cam.desktop"
+  open_with
+}
+if [ "$ACTION" = entries ]; then entries; exit 0; fi
 
 # ── uninstall ──────────────────────────────────────────────────────────────
 if [ "$ACTION" = uninstall ]; then
@@ -150,12 +173,10 @@ fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download $BASE/SHA2
 
 WAS_RUNNING=0
 if running; then WAS_RUNNING=1; fi
-mkdir -p "$PREFIX/bin" "$APPS" "$AUTOSTART"
+mkdir -p "$PREFIX/bin"
 # Install beside the target, then rename: a running copy keeps its old file.
 install -m 755 "$TMP/$ASSET" "$BIN.new" && mv -f "$BIN.new" "$BIN"
-"$BIN" desktop-entry > "$APPS/screen-cam.desktop"
-"$BIN" desktop-entry > "$AUTOSTART/screen-cam.desktop"
-open_with
+entries
 say "Installed $("$BIN" --version) to $BIN, with a menu entry and start at login."
 
 case ":$PATH:" in
