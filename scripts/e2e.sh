@@ -60,7 +60,7 @@ for c in picom-overlays:$P1 picom-editor:$P2 muffin-overlays:$P3 muffin-editor:$
   if wait "${c#*:}"; then
     echo "PASS  nothing of ours reaches the camera, and the editor works (${c%:*})"
   else
-    echo "FAIL  nothing of ours reaches the camera, and the editor works (${c%:*})"; grep -B8 -- "--- FAIL" "$OUT/${c%:*}.log"; tail -20 "$OUT/${c%:*}.log"; STATUS=1
+    echo "FAIL  nothing of ours reaches the camera, and the editor works (${c%:*})"; grep -B8 -- "--- FAIL" "$OUT/${c%:*}.log" || true; tail -20 "$OUT/${c%:*}.log"; STATUS=1
   fi
 done
 exit $STATUS
