@@ -49,9 +49,9 @@ tests grab an off-screen pixmap they paint themselves.
 - **The camera holds its last picture while an area is drawn.** The outline
   being drawn can cross the live frame, and the camera must never see what the
   app draws.
-- **100 ms between the release and the capture.** The outline was inside the
-  area if the drag overshot, and a compositor takes a frame or two to show that
-  it has moved.
+- **After the release, the capture waits until the outline has left the area.**
+  It was inside if the drag overshot. A fixed 100 ms was too short on a slowed
+  desktop: 5 of 8 pictures had the outline in them (issue #34).
 - **With the camera off, a frame waiting for Ctrl+Alt+X stays up** with its
   handles. Otherwise a frame shown while the camera is off goes after 2 s.
 
@@ -69,8 +69,7 @@ Proposal v1, 2026-12-28: https://claude.ai/artifact/JDQeZN2ncW1pBMPdeFdoTP
   the frame, as many as fit, stacked over the tag or hint bar when in the way.
 - **The presets line stays up while the frame moves**, unlike the list. The
   maintainer: *"don't make them disappear while moving, it's distracting. leave
-  it visible like the size tag and the bottom hint bar."* The cost is that it
-  can reach the camera picture when the frame moves up (issue #17).
+  it visible like the size tag and the bottom hint bar."*
 - **No presets on a drawn frame** (2026-12-29). The maintainer: *"don't show
   the top preset hints when in free drag mode."* Read as a frame drawn with
   Ctrl+Shift+Space, whose size was chosen by hand. They come back on switching
@@ -85,13 +84,41 @@ Proposal v1, 2026-12-28: https://claude.ai/artifact/JDQeZN2ncW1pBMPdeFdoTP
   frame up with the list and never starts the camera. Drawing a new area ends
   that, so the frame goes after its screenshot as usual.
 
-**Why it goes while the frame moves.** A compositor shows an overlay in its old
-place for a moment after it moves. A frame moving towards the panel covers that
-place, so the camera sees it, although the panel is never placed inside the
-frame. The panel goes on the first move and comes back after 300 ms at rest,
-and the camera repeats its last picture for 50 ms after it goes. `TestPanelNeverReachesTheCamera` runs the real
-camera loop under picom and Muffin (`scripts/e2e.sh`); without the hiding it
-finds the panel in about a quarter of the pictures.
+**Why it goes while the frame moves.** It is large, and would keep jumping from
+side to side. It goes on the first move and comes back after 300 ms at rest. It
+was first hidden to keep it out of the camera, which the next section does now.
+
+## Keeping the overlays out of the picture (issues #17, #25, #27, #34)
+
+A compositor goes on showing an overlay in its old place until it next draws. A
+frame that moves over that place then has the overlay in its picture, although
+no overlay is ever placed inside the frame. With the outline following the
+mouse, about half the camera pictures had some of it under picom, and most of
+them under Muffin.
+
+- **The app looks at the screen instead of waiting a fixed time** (`xui.Clear`).
+  It reads single pixels that an overlay covers now and none did before. Once
+  they show, the old places have gone too. A fixed wait is too long for a quick
+  desktop and too short for a busy one: Muffin has needed 460 ms.
+- **What it looks for is red**, because a page can be as dark as the bars before
+  they get there. So each dark bar has one red pixel in every corner.
+- **It has limits.** A menu can lie over the overlays, so after 200 ms half of
+  the pixels will do, and after 1.5 s it goes ahead anyway.
+- **A short wait follows the first sighting**, a quarter of the time it took.
+  Without it, 1 run in 4 on a slowed Muffin still had pictures with an overlay
+  in them, probably because the screen is updated in pieces.
+- **The camera takes a picture, then moves the frame**, so that a compositor has
+  until the next picture to catch up. The frame is one picture behind the mouse,
+  and a picture is always of the place the outline is round.
+- **If the screen isn't clear in time, the camera repeats its last picture.** A
+  slow desktop gets fewer new pictures while the frame moves, never a wrong one.
+- **The overlays have an alpha channel, and never use it.** Muffin puts a shadow
+  round every other kind of window, whatever its type says, and half of that
+  falls inside the frame.
+
+`TestOverlaysStayOutOfTheCamera`, `TestDrawnAreaHasNoOutline` and
+`TestNothingShadesTheFrame` run the real camera loop under picom and Muffin
+(`scripts/e2e.sh`).
 
 ## Actions from the command line (issue #18)
 
@@ -251,9 +278,6 @@ embarrassing if someone shares on camera something they didn't expect to"*.
   screen: a shared window stays live when covered and freezes when minimised.
 - **No mirror button.** Call apps mirror only your own preview, so flipping the
   picture here would show everyone else a mirror image.
-
-Like the presets, the lamp can reach the camera picture for a moment when the
-frame moves up (issue #17).
 
 ## Session reports
 

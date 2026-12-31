@@ -127,7 +127,7 @@ func (u *UI) paintLamp() {
 	}
 	img := draw.Lamp(l.drawn.feed, l.drawn.text, l.drawn.lit)
 	xproto.PutImage(u.c, xproto.ImageFormatZPixmap, xproto.Drawable(l.win), u.tagGC,
-		uint16(img.Bounds().Dx()), uint16(img.Bounds().Dy()), 0, 0, 0, xproto.Setup(u.c).DefaultScreen(u.c).RootDepth, draw.BGRA(img))
+		uint16(img.Bounds().Dx()), uint16(img.Bounds().Dy()), 0, 0, 0, u.depth, barPixels(img))
 }
 
 // overLamp is whether a w×h window at x, y would cover the lamp.

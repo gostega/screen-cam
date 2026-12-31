@@ -15,6 +15,8 @@ import (
 // camera.
 func (a *App) annotate() {
 	shown := a.ui.Shown()
+	a.grabMu.Lock() // the camera has made up its mind about a picture
+	defer a.grabMu.Unlock()
 	a.mu.Lock()
 	if a.selecting || a.dragging || a.annotating {
 		a.mu.Unlock()
@@ -22,7 +24,15 @@ func (a *App) annotate() {
 	}
 	r := shown
 	if a.live && a.rect.W > 0 {
-		r = a.rect // where the camera last drew it
+		r = a.rect
+		if !a.pinned { // following, it has moved on since, to where no call has seen
+			if a.sending.W > 0 {
+				r = a.sending
+			} else if a.sent.W > 0 {
+				r = a.sent
+			}
+			a.rect = r
+		}
 	}
 	if r.W == 0 {
 		a.annotateNext = true
@@ -98,7 +108,7 @@ func (a *App) stopFeedIfUnsafe(r viewport.Rect) {
 // up for a moment to say so; moved is true if the picture is now in a window.
 func (a *App) endAnnotating(copied, moved bool) {
 	// A compositor shows the editor for a moment after it has gone.
-	time.Sleep(selectSettle)
+	time.Sleep(100 * time.Millisecond)
 	a.mu.Lock()
 	a.annotating, a.markup = false, false
 	a.air.set(nil, image.Rectangle{}) // after that, so the camera goes straight on to the live picture
@@ -250,13 +260,7 @@ func (a *App) grabForEditor(r viewport.Rect) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s := a.ui.Shown(); s.W > 0 && s != r {
-		a.ui.Move(r) // its panel may be where r is
-	}
-	for a.ui.PanelSettling() {
-		time.Sleep(5 * time.Millisecond)
-	}
-	bgra, err := x.Grab(x.Root(), r.X, r.Y, r.W, r.H)
+	bgra, err := a.grabFor(x, r)
 	if err != nil {
 		return nil, err
 	}

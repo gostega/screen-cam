@@ -1,16 +1,9 @@
 package app
 
 import (
-	"time"
-
 	"github.com/gostega/screen-cam/internal/config"
 	"github.com/gostega/screen-cam/internal/viewport"
 )
-
-// selectSettle is how long after an area is drawn before the screen is
-// captured again. The outline has just moved out of the way, and a
-// compositor shows that a frame or two later.
-const selectSettle = 100 * time.Millisecond
 
 // selectArea lets the user draw the frame on the screen. It works off the
 // caller's goroutine: xui.Select may have to wait for a menu to close.
@@ -66,7 +59,6 @@ func (a *App) onSelected(r viewport.Rect, ok bool) {
 	}
 	a.refresh()
 	go func() {
-		time.Sleep(selectSettle)
 		a.mu.Lock()
 		a.selecting = false
 		a.mu.Unlock()

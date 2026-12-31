@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -1180,5 +1181,104 @@ func TestStopFeedIfUnsafe(t *testing.T) {
 		if a.live != tt.stays || a.wentOff != (tt.live && !tt.stays) {
 			t.Errorf("%s: live %v, says so %v", tt.name, a.live, a.wentOff)
 		}
+	}
+}
+
+// gate is a camera that takes a while over each picture.
+type gate struct{ given, take chan struct{} }
+
+func (g gate) Write([]byte) error {
+	select {
+	case g.given <- struct{}{}:
+		<-g.take
+	default: // nobody is watching
+	}
+	return nil
+}
+
+// Annotating while the camera is being handed a picture freezes that one, not
+// the one before, so closing with no marks leaves the feed on.
+func TestAnnotateWhilePictureOnItsWay(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	x, err := capture.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	a.waiting, a.live, a.pinned = false, true, false
+	a.mu.Unlock()
+	g, stop := gate{make(chan struct{}), make(chan struct{})}, make(chan struct{})
+	defer close(stop)
+	go a.runCamera(g, x, stop)
+	at := func() (sending, sent viewport.Rect) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.sending, a.sent
+	}
+	for i := 0; ; i++ {
+		if i == 40 {
+			t.Fatal("no picture was of a new place")
+		}
+		xproto.WarpPointer(d.c, 0, d.root, 0, 0, 0, 0, int16(900+i%2*60), 600)
+		d.c.Sync()
+		<-g.given
+		if sending, sent := at(); sending.W > 0 && sent.W > 0 && sending != sent { // not one it is holding
+			break
+		}
+		g.take <- struct{}{}
+	}
+	want, _ := at()
+	a.annotate()
+	a.mu.Lock()
+	got := a.rect
+	a.mu.Unlock()
+	if got != want {
+		t.Errorf("it annotates %v, and the picture on its way is of %v", got, want)
+	}
+	g.take <- struct{}{}
+	d.wait("the picture to be delivered", func() bool { _, sent := at(); return sent == want })
+	a.stopFeedIfUnsafe(got)
+	a.mu.Lock()
+	live := a.live
+	a.mu.Unlock()
+	if !live {
+		t.Error("closing with no marks turned the feed off")
+	}
+	// The editor is up, or about to be. Close it, or it covers the next test.
+	d.wait("the editor to close", func() bool { d.key(0xff1b); time.Sleep(50 * time.Millisecond); return !a.busy() })
+}
+
+// counting is a camera that only says it was given a picture.
+type counting func()
+
+func (f counting) Write([]byte) error { f(); return nil }
+
+// The camera goes on being fed while a screenshot waits for the screen.
+func TestScreenshotDoesNotStopTheCamera(t *testing.T) {
+	d := newDesk(t)
+	a, _ := d.app()
+	defer a.ui.Close()
+	x, err := capture.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	a.waiting, a.live = false, true
+	a.mu.Unlock()
+	var n atomic.Int64
+	stop := make(chan struct{})
+	defer close(stop)
+	go a.runCamera(counting(func() { n.Add(1) }), x, stop)
+	d.wait("a live picture", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.sent.W > 0 })
+	a.grabMu.Lock()
+	time.Sleep(50 * time.Millisecond)
+	before := n.Load()
+	time.Sleep(500 * time.Millisecond)
+	got := n.Load() - before
+	a.grabMu.Unlock()
+	if got < 5 {
+		t.Errorf("it was given %d pictures in half a second", got)
 	}
 }

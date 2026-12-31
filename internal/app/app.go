@@ -46,7 +46,7 @@ type App struct {
 	annotating   bool          // the frame is being marked up; the camera holds its picture
 	markup       bool          // the camera shows that with its marks, from air
 	air          onAir         // the picture being marked up, for the camera
-	sending      viewport.Rect // where the camera is taking a live picture
+	sending      viewport.Rect // where the live picture was taken that the camera has or is about to have; settled while grabMu is free
 	sent         viewport.Rect // where the camera's last live picture was, or empty since it was last started
 	wentOff      bool          // closing the editor turned the camera off; the lamp says so for a moment
 	wentOffAt    time.Time
@@ -243,6 +243,14 @@ func (a *App) selectPreset(i int) {
 func (a *App) resizePinnedLocked() {
 	if (a.pinned || a.helping) && a.rect.W > 0 {
 		a.rect = viewport.CenteredOn(a.rect.X+a.rect.W/2, a.rect.Y+a.rect.H/2, a.w, a.h, a.screenW, a.screenH)
+		a.moveLocked()
+	}
+}
+
+// moveLocked puts the outline round a.rect. While live the camera does it, in
+// step with the pictures.
+func (a *App) moveLocked() {
+	if !a.live {
 		a.ui.Move(a.rect)
 	}
 }
@@ -292,7 +300,7 @@ func (a *App) applyRectLocked(r viewport.Rect) {
 	a.w, a.h = r.W, r.H
 	if a.pinned || a.helping {
 		a.rect = r
-		a.ui.Move(r)
+		a.moveLocked()
 		a.hideSoonLocked()
 	}
 	a.active = a.matchPreset()
@@ -471,8 +479,8 @@ func (a *App) onDrag(r viewport.Rect, done bool) {
 	if done {
 		a.hideSoonLocked()
 	}
+	a.moveLocked()
 	a.mu.Unlock()
-	a.ui.Move(r)
 	if done {
 		a.refresh()
 	}
