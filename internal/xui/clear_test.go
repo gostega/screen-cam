@@ -12,7 +12,8 @@ import (
 )
 
 // TestClear moves the frame about on a plain page and asks when a picture can
-// be taken, with the overlays in view and with something lying over them.
+// be taken, with the overlays in view and with something lying over them. The
+// times are for a display with no compositor, which shows everything at once.
 func TestClear(t *testing.T) {
 	if d := os.Getenv("SCREEN_CAM_TEST_DISPLAY"); d == "" || d != os.Getenv("DISPLAY") {
 		t.Skip("needs SCREEN_CAM_TEST_DISPLAY=$DISPLAY on a throwaway display")
@@ -22,8 +23,9 @@ func TestClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer u.Close()
+	colour := uint32(0xe0e0e0)
 	window := func(x, y, w, h int) xproto.Window {
-		id := u.window(0xe0e0e0, 0, 0)
+		id := u.window(colour, 0, 0)
 		xproto.ConfigureWindow(u.c, id, xproto.ConfigWindowX|xproto.ConfigWindowY|xproto.ConfigWindowWidth|xproto.ConfigWindowHeight,
 			[]uint32{uint32(x), uint32(y), uint32(w), uint32(h)})
 		return id
@@ -75,7 +77,57 @@ func TestClear(t *testing.T) {
 	if first < clearLimit-100*time.Millisecond || next > blindLimit+50*time.Millisecond {
 		t.Errorf("with everything covered, it took %v and then %v", first, next)
 	}
+
+	// A picture mustn't be taken while the outline still shows where it was,
+	// as with a slow compositor. stale puts one there, and says whether Clear
+	// waits for it to go.
+	stale := func(col uint32) bool {
+		t.Helper()
+		old := r
+		r.X += 20
+		u.Move(r)
+		colour = col
+		w := window(old.X+old.W, old.Y, 3, old.H)
+		xproto.ConfigureWindow(u.c, cover, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+		xproto.ConfigureWindow(u.c, w, xproto.ConfigWindowStackMode, []uint32{xproto.StackModeAbove})
+		xproto.MapWindow(u.c, w)
+		u.c.Sync()
+		waited := true
+		for start := time.Now(); time.Since(start) < 300*time.Millisecond; time.Sleep(5 * time.Millisecond) {
+			waited = waited && !u.Clear(r)
+		}
+		xproto.DestroyWindow(u.c, w)
+		u.c.Sync()
+		time.Sleep(20 * time.Millisecond)
+		if u.Clear(r); waited { // the first look, and then the settling
+			time.Sleep(100 * time.Millisecond)
+			if !u.Clear(r) {
+				t.Error("it isn't clear once the old outline has gone")
+			}
+		}
+		return waited
+	}
+	if !stale(0xff4a3a) {
+		t.Error("with everything covered, it doesn't wait for an outline that still shows")
+	}
 	xproto.UnmapWindow(u.c, cover)
+
+	// The same with only the outline up, while it flashes white.
+	u.SetLamp(draw.NoFeed, "", true)
+	u.SetHints(nil, false)
+	colour = 0x808080
+	cover = window(0, 0, u.screenW, u.screenH)
+	flashing := func(on bool) { u.mu.Lock(); u.flashing, u.flashedAt = on, time.Now(); u.mu.Unlock() }
+	flashing(true)
+	if d := move(20); d > 100*time.Millisecond {
+		t.Errorf("flashing, it took %v", d)
+	}
+	if !stale(0xffffff) {
+		t.Error("it doesn't wait for an outline that still shows white")
+	}
+	flashing(false)
+	xproto.UnmapWindow(u.c, cover)
+	u.SetLamp(draw.FeedLive, "Live", true)
 	cover = 0
 	time.Sleep(100 * time.Millisecond)
 	if d := move(20); d > 100*time.Millisecond {

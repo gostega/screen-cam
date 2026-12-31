@@ -48,7 +48,7 @@ type App struct {
 	annotating   bool          // the frame is being marked up; the camera holds its picture
 	markup       bool          // the camera shows that with its marks, from air
 	air          onAir         // the picture being marked up, for the camera
-	sending      viewport.Rect // where the camera is taking a live picture
+	sending      viewport.Rect // where the live picture was taken that the camera has or is about to have; settled while grabMu is free
 	sent         viewport.Rect // where the camera's last live picture was, or empty since it was last started
 	wentOff      bool          // closing the editor turned the camera off; the lamp says so for a moment
 	wentOffAt    time.Time
