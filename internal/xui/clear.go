@@ -185,10 +185,13 @@ func (u *UI) Clear(r viewport.Rect) bool {
 		// the limit.
 		var old []look
 		for _, l := range in {
-			at := look{x: max(l.x, r.X), y: max(l.y, r.Y), dark: l.dark, flash: l.outline && flashed}
-			end := at
-			end.x, end.y = min(l.x+l.w, r.X+r.W)-1, min(l.y+l.h, r.Y+r.H)-1
-			old = append(old, at, end)
+			// All along it, because a menu can cover part.
+			x, y := max(l.x, r.X), max(l.y, r.Y)
+			w, h := min(l.x+l.w, r.X+r.W)-1-x, min(l.y+l.h, r.Y+r.H)-1-y
+			const n = 16
+			for i := range n + 1 {
+				old = append(old, look{x: x + w*i/n, y: y + h*i/n, dark: l.dark, flash: l.outline && flashed})
+			}
 		}
 		if u.showing(old) > 0 {
 			return false
