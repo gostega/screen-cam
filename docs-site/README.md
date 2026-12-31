@@ -23,6 +23,18 @@ Everything in the pictures is made up, and must stay that way: this site is publ
 
 ## Going live
 
-`.github/workflows/pages.yml` publishes the site when a release is tagged, so it matches the version people download. Only release tags can publish. To publish a release again, run it by hand from the Actions tab and choose the tag, not a branch. `version.json` on the live site says which commit is up.
+`.github/workflows/pages.yml` publishes the site when a release is tagged, so it matches the version people download.
 
-The repository's Pages setting has to be "GitHub Actions" first, which is done once.
+**To fix the docs without a release**, commit the fix and run `make docs-fix` on that commit. It tags it `docs-vX.Y.Z-N`, for the last release, and pushes the tag, which publishes. If the app has changed since that release it refuses, because the docs would be ahead of the download. Then put the fix on a branch from `vX.Y.Z` as well, and run it there.
+
+Only these tags can publish, not a branch. The repository has to allow them, once: Settings ▸ Pages ▸ Source is "GitHub Actions", and Settings ▸ Environments ▸ `github-pages` lists the tags `v*` and `docs-v*`.
+
+## Versions
+
+Every run builds the docs of every release, each from its own tag with its own builder, or from its newest `docs-` tag if it has one (`versions.go`). The newest is at the top of the site, and every version is also in a folder, such as `v0.4.0/`. The menu at the top right reads `versions.json`, so old docs list new versions too. Releases from before the site had versions are links to their README.
+
+```sh
+cd docs-site && go run . -all -out _site   # the whole site, from the tags here
+```
+
+`version.json` says which commit each version was built from, and in which run.

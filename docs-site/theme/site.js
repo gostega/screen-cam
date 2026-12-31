@@ -89,3 +89,33 @@
   const nav = document.querySelector(".site"), here = nav.querySelector("[aria-current]");
   if (here) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.clientWidth) / 2;
 }
+
+// The version becomes a menu of them all. Without the list, as when the site is
+// built on its own to look at, it stays as it is.
+(async () => {
+  const box = document.querySelector(".version"), here = box.dataset.version;
+  const path = location.pathname.split("/"), page = path.pop() || "index.html";
+  // The newest is at the top of the site, and each has a folder too.
+  const top = path.pop() === here ? "../" : "./";
+  let all;
+  try {
+    const got = await fetch(top + "versions.json");
+    if (!got.ok) return;
+    all = await got.json();
+  } catch { return; }
+  const newest = all.find(v => v.pages);
+  if (!all.some(v => v.version === here)) return;
+  const menu = document.createElement("select");
+  menu.setAttribute("aria-label", "Version of Screen Cam");
+  for (const v of all) {
+    const note = v === newest ? " (latest)" : v.url ? " (README)" : "";
+    menu.add(new Option(v.version + note, v.version, false, v.version === here));
+  }
+  menu.addEventListener("change", () => {
+    const v = all[menu.selectedIndex];
+    location.href = v.url || top + (v === newest ? "" : v.version + "/") + (v.pages.includes(page) ? page : "index.html");
+  });
+  // Back shows this page as it was left, with the other version chosen.
+  addEventListener("pageshow", () => { menu.value = here; });
+  box.replaceChildren(menu);
+})();

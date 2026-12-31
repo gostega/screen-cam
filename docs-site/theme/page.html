@@ -8,7 +8,10 @@
 </head>
 <body>
 <div class="wrap">
+<header>
 <nav class="site" aria-label="Docs">{{range .Nav}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}</nav>
+<div class="version" data-version="{{.Stamp.Version}}">{{.Stamp.Version}}</div>
+</header>
 <div class="page-with-rail">
 <nav class="toc" id="toc" aria-labelledby="toc-label">
   <details open>
