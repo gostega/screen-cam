@@ -8,7 +8,7 @@ LDFLAGS := -ldflags "-X main.Version=$(VERSION)"
 PREFIX  ?= $(HOME)/.local
 DEVICE  ?= /dev/video10
 
-.PHONY: build test run pattern release install uninstall changelog
+.PHONY: build test docs run pattern release install uninstall changelog
 
 build:
 	go build $(LDFLAGS) -o screen-cam .
@@ -16,6 +16,11 @@ build:
 test:
 	go vet ./...
 	go test ./...
+
+# The docs site, with the annotation editor to try. See docs-site/README.md.
+docs:
+	cd docs-site && go run . -out _site
+	@echo "see it: python3 -m http.server -d docs-site/_site 8000, then http://localhost:8000"
 
 # The engine until the tray exists: a 640x480 viewport following the mouse.
 run: build

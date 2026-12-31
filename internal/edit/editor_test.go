@@ -401,7 +401,7 @@ func TestCameraPicture(t *testing.T) {
 	if sent != n {
 		t.Error("choosing a tool sent a picture")
 	}
-	e.camera(true, false)
+	e.SetCamera(true, false)
 	if air != nil {
 		t.Error("switched off, it is still there")
 	}
@@ -410,7 +410,7 @@ func TestCameraPicture(t *testing.T) {
 	if air != nil {
 		t.Error("a picture was sent while it was off")
 	}
-	e.camera(true, true)
+	e.SetCamera(true, true)
 	check("after an undo while it was off")
 }
 
@@ -426,7 +426,7 @@ func TestFeedButtons(t *testing.T) {
 	}, false, false)
 	do := func(c Command) string {
 		e.Do(c)
-		e.camera(live, markup)
+		e.SetCamera(live, markup)
 		return e.Status()
 	}
 	at := e.Bar()

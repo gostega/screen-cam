@@ -148,11 +148,11 @@ type Feed struct {
 // is on, and markup whether it shows the marks.
 func (e *Editor) OfferFeed(f Feed, live, markup bool) {
 	e.feed, e.bar.feed = f, true
-	e.camera(live, markup)
+	e.SetCamera(live, markup)
 }
 
-// camera follows the camera going on and off, and whether it shows the marks.
-func (e *Editor) camera(live, markup bool) {
+// SetCamera follows the camera going on and off, and whether it shows the marks.
+func (e *Editor) SetCamera(live, markup bool) {
 	if e.feed.Show == nil {
 		return
 	}
@@ -408,6 +408,9 @@ func (e *Editor) endTyping(keep bool) {
 	}
 	e.typing = nil
 }
+
+// Typing is whether text is being added.
+func (e *Editor) Typing() bool { return e.typing != nil }
 
 // Picture is the finished picture so far, without anything half drawn.
 func (e *Editor) Picture() *image.RGBA { return e.Doc.Picture() }

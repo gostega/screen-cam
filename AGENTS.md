@@ -45,6 +45,10 @@ against codes shown on screen. Pure Go, X11 only.
 - `internal/edit` — the annotation editor: tools, keys and toolbar, and the
   windows that show it: in place on the screen (`inplace.go`), and an ordinary
   one with a menu and zoom (`window.go`, `menu.go`, `view.go`).
+- `docs-site/` — the public docs, a Go module of its own, with its own README.
+  Its page on annotating runs the real editor in the browser: `cmd/webdemo`
+  (WebAssembly) round `internal/demo`, a pretend app and call. Keep `internal/edit`
+  and `internal/markup` building for `GOOS=js`.
 - `internal/config` — config.json and presets.json, key parsing.
 - `internal/draw` — tray icons, tag text, the off card.
 - `internal/capture` — X11 connection, pointer, `GetImage`.
