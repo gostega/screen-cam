@@ -68,4 +68,4 @@ uninstall:
 	-update-desktop-database -q $(APPS)
 
 changelog:
-	@git shortlog --group=trailer:changelog --format=reference $$(git describe --tags --abbrev=0)..HEAD
+	@git shortlog --group=trailer:changelog --format=reference $$(git describe --tags --match 'v*' --abbrev=0)..HEAD
